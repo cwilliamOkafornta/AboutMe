@@ -7,7 +7,7 @@
 #   BUCKET=my-bucket DISTRIBUTION_ID=E123ABC scripts/deploy.sh   # skip the stack lookup
 #
 # Only public site files are uploaded. Tests, infrastructure, docs and the
-# legacy main.html stay in the repository.
+# licence file stay in the repository.
 set -euo pipefail
 
 STACK_NAME="${STACK_NAME:-cv-site}"

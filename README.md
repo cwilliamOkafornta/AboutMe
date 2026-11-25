@@ -39,7 +39,7 @@ infra/cloudfront-s3-site.yaml  CloudFormation: S3 + CloudFront + security header
 scripts/deploy.sh            upload with correct content types and caching, then invalidate
 tests/                       pytest suite (static checks + Playwright browser tests)
 .github/workflows/tests.yml  runs the tests on every push and pull request
-main.html                    previous version, kept for reference (not deployed)
+LICENSE                      MIT licence for the code (see Licences below)
 ```
 
 ## Run locally
@@ -161,5 +161,7 @@ A publicly reachable site with a professional purpose may need an *Impressum* (�
 
 ## Licences
 
-- Fonts: [Literata](https://github.com/googlefonts/literata) and [Public Sans](https://github.com/uswds/public-sans), SIL Open Font License 1.1. The licence texts are in `assets/fonts/`.
-- Content, portrait and code © Chukwuebuka William Okafornta. All rights reserved.
+- **Code:** the HTML structure, CSS, JavaScript, tests, CloudFormation template and deploy script are released under the [MIT licence](LICENSE). You are welcome to reuse them for your own site.
+- **Personal content:** the CV text, career history and other personal details in `index.html` are © Chukwuebuka William Okafornta, all rights reserved. They are not covered by the MIT licence.
+- **Portrait:** `assets/img/portrait.jpg` is not covered by the MIT licence and may not be reused.
+- **Fonts:** [Literata](https://github.com/googlefonts/literata) and [Public Sans](https://github.com/uswds/public-sans), SIL Open Font License 1.1. The licence texts are in `assets/fonts/`.
