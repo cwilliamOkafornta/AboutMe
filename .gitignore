@@ -1,0 +1,59 @@
+# ---- Secrets and credentials: never commit ----
+.env
+.env.*
+.aws/
+credentials
+credentials.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ---- Logs (CloudFront and S3 logs contain visitors' IP addresses) ----
+*.log
+logs/
+cloudfront-logs/
+s3-logs/
+
+# ---- Personal documents and original photos ----
+# Only the cleaned assets/img/portrait.jpg belongs in the repository.
+# If you ever want to publish a PDF on the site, remove the *.pdf line.
+private/
+originals/
+*.pdf
+*.doc
+*.docx
+*.heic
+*.heif
+*.raw
+*.cr2
+*.cr3
+*.nef
+*.arw
+*.dng
+
+# ---- Drafts and backups ----
+drafts/
+*.bak
+*.orig
+*.old
+*.tmp
+
+# ---- Editors and tools ----
+.vscode/
+.idea/
+.claude/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- Python and test output ----
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+test-results/
+playwright-report/
