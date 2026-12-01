@@ -1,96 +1,149 @@
 # Dr. Chukwuebuka William Okafornta: CV website
 
-Personal CV site for a **cloud data engineer and computational biologist**. It is a fast, static, dependency-free page, hosted on **Amazon S3 + CloudFront** and defined as infrastructure as code.
+Personal CV site for a **cloud data engineer and computational biologist**, in **English and German**. It is a fast, static, dependency-free website, hosted on **Amazon S3 + CloudFront** and defined as infrastructure as code.
 
 [![tests](../../actions/workflows/tests.yml/badge.svg)](../../actions/workflows/tests.yml)
 
 ## Highlights
 
-- **Recruiter-first layout.** Headline, key results, an "At a glance" panel (target roles, location, experience, education, languages) and the core stack all sit above the fold. A sticky navigation bar links to every section.
+- **Recruiter-first pages.** Home, Experience, Projects, Cell to cloud, Skills, Publications and a printable CV, each one click away in the menu.
+  - The home page puts the headline, key results, an "At a glance" panel and the core stack above the fold.
+  - Every skill group says where the skill was used.
+- **English and German.** An `EN | DE` switch on every page leads to the same page in the other language (`/skills.html` ↔ `/de/skills.html`). Both are real pages, so search engines index them and they work without JavaScript.
 - **Interactive illustrations.**
-  - *Dividing cell*: drag the slider to shrink the cell and watch the mitotic spindle scale, the subject of the Nature Communications paper.
-  - *From cell to cloud*: an animated pipeline from microscope to Amazon S3, AWS Lambda, parallel Docker workers in a private VPC, and dashboards. Changing the number of workers shows the queue fill up or drain.
-- **Verifiable content.** Every publication links to its DOI, and every project links to its source code.
-- **Prints as a clean CV.** *Save CV as PDF* produces a compact A4 document with all details expanded.
+  - *Dividing cell* (home): drag the slider to shrink the cell and watch the mitotic spindle scale, the subject of the Nature Communications paper.
+  - *From cell to cloud*: an animated, **proposed** AWS design (not a deployed system) for processing bioimage data in parallel.
+    - **The flow:** microscope → OME-Zarr → Amazon S3 → AWS Lambda → Amazon SQS → auto-scaling Docker workers in a private VPC → feature table → Amazon DynamoDB → dashboards, ML training and prediction, automated alerts and 3D rendering.
+    - **Controls:** visitors can switch between a daily run and a large screening burst, turn auto-scaling on or off, and watch the results table fill.
+- **Verifiable content.** Every publication links to its DOI and every software project to its source code.
+- **Prints as a clean CV.** The CV page shows everything on one page; *Print or save as PDF* produces a compact A4 document.
 - **Secure by default.**
   - A strict Content Security Policy: no inline code and no third-party requests.
-  - Fonts are self-hosted, which avoids the GDPR issue with Google Fonts.
+  - Self-hosted fonts, which avoid the GDPR issue with Google Fonts.
   - No cookies, analytics or tracking.
   - The S3 bucket is private and only CloudFront can read it, over HTTPS.
 - **Accessible.** The target is WCAG 2.2 AA:
   - Keyboard navigation, a skip link and visible focus.
-  - Screen-reader labels.
-  - `prefers-reduced-motion` support and a pause control for the animation.
+  - Screen-reader labels in both languages.
+  - `prefers-reduced-motion` support and a pause control for animations.
   - A complete no-JavaScript fallback.
 
 ## Repository layout
 
 ```
-index.html                   the website (current version)
-404.html                     error page served by CloudFront
-robots.txt
+src/
+  base.html                  shared layout: head, header, menu, language switch, footer
+  strings.json               interface text in both languages (menu, page titles, buttons, animation labels)
+  en/  de/                   page content; files starting with "_" are parts used on several pages
+  404.html  sitemap.xml      templates for the error page and the sitemap
 assets/
   css/site.css               all styles, including print
   css/noscript.css           fallback when JavaScript is off
   js/site.js                 interactions and illustrations (vanilla JS, no libraries)
   img/                       portrait (metadata stripped), favicon, touch icon
   fonts/                     Literata + Public Sans (woff2) with their OFL licences
-infra/cloudfront-s3-site.yaml  CloudFormation: S3 + CloudFront + security headers
-scripts/deploy.sh            upload with correct content types and caching, then invalidate
+scripts/build.py             builds the site into dist/ (Jinja2)
+scripts/deploy.sh            builds for the live address, uploads with the right content types and caching, invalidates
+infra/cloudfront-s3-site.yaml  CloudFormation: S3 + CloudFront + security headers + folder and clean page URLs
 tests/                       pytest suite (static checks + Playwright browser tests)
-.github/workflows/tests.yml  runs the tests on every push and pull request
+.github/workflows/tests.yml  builds and tests on every push and pull request
 LICENSE                      MIT licence for the code (see Licences below)
 ```
 
-## Run locally
+`dist/` is the build output. It is not committed.
+- The build only ever replaces `dist/`, a new folder, or a folder that holds nothing but an earlier build. It refuses any other folder, so a mistyped `--out` cannot delete your work.
+- Only fonts, images, CSS, JavaScript and the font licences are copied from `assets/`. Anything else you keep there (notes, an original photo, `.DS_Store`) is never published.
 
-No build step. Open `index.html` in a browser, or serve the folder so that it behaves like the hosted site:
+## Build and preview locally
 
 ```bash
-python3 -m http.server 8000
-# then open http://localhost:8000/
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python scripts/build.py
+python -m http.server --directory dist 8000
+# then open http://localhost:8000/ (English) or http://localhost:8000/de/ (German)
 ```
+
+## Updating content
+
+- **Page text:**
+  - English pages live in `src/en/`, German pages in `src/de/`, under the same file names.
+  - Roles, education, skills, projects and publications are written once per language in the `_*.html` files. Each appears both on its own page and on the CV page.
+- **Interface text** (menu, page titles and descriptions, buttons, messages, animation labels) is in `src/strings.json`.
+- **Keep both languages in step.** When you add or remove an item in English, do the same in German. The tests compare the two versions element by element and fail if they drift.
+- **Counters:**
+  - When you add a publication or skill group, update the counter text, for example "Showing all 5 peer-reviewed papers" and "Alle 5 begutachteten Fachartikel".
+  - When you add a hidden detail to a role, update "Show all details (8 more)".
+  - The tests check that each counter matches the content.
+- **First-author papers:** first-author and co-first-author papers carry `data-first="1"`.
+- **Content Security Policy:** if it ever needs to change, change it in `infra/cloudfront-s3-site.yaml` **and** in the `<meta http-equiv="Content-Security-Policy">` tag of `src/base.html` and `src/404.html`. A test enforces that they match.
+- **"Last updated":** update the date in `src/strings.json` when the content changes.
+- **Publishing:** run `python scripts/build.py && python -m pytest`, then `scripts/deploy.sh`.
 
 ## Tests
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 python -m playwright install --with-deps chromium   # one-off browser download
 python -m pytest
 ```
 
-The suite has about 80 checks in two groups.
+The suite builds the site into a temporary folder and serves it through a local server that sends the same security headers as CloudFront and handles folder URLs like the CloudFront Function.
 
-**Static checks** (`tests/test_static.py`):
-- HTML well-formedness, unique IDs, and working anchors and ARIA references.
-- Heading order, alt text, and form labels.
-- No inline scripts, styles or event handlers.
-- The page's CSP matches the CloudFront policy.
-- Hardening of the CloudFormation template, linted with `cfn-lint`.
-- No third-party resources and no dangerous JavaScript sinks.
-- DOI format, consistent email and LinkedIn URLs.
-- No EXIF or other metadata in the portrait.
-- No leftover placeholders, AI or prompt text, or hidden Unicode characters.
+**Static checks** (`tests/test_static.py`), on all 14 pages and the 404 page:
+- HTML well-formedness, unique IDs, working links, anchors and ARIA references.
+- Heading order, landmarks, alt text and form labels; the current page is marked in the menu.
+- **Language twins:**
+  - Every English page and its German twin have the same structure.
+  - The language switch leads to the twin page, and links never switch language by accident.
+  - No English interface text is left on German pages.
+- **Security:**
+  - No inline scripts, styles or event handlers; the page CSP matches the CloudFront policy.
+  - Template hardening and `cfn-lint`.
+  - No third-party resources and no dangerous JavaScript.
+  - Interface text is escaped by the build.
+- **Content and privacy:**
+  - Consistent email and LinkedIn URLs, well-formed DOIs, counters that match the content.
+  - No EXIF data in the portrait.
+  - No leftover placeholders, hidden Unicode characters or private details such as the postcode.
+- **Tooling:**
+  - The build refuses unsafe site addresses, publishes only known asset types and never deletes anything but an earlier build.
+  - A dry run of `deploy.sh` with a stand-in for the `aws` command, including the rule that files are only removed from the stack's own bucket.
+  - GitHub Actions are pinned to commit SHAs, and Python packages are pinned to exact versions.
 
 **Browser tests** (`tests/test_e2e.py`, headless Chromium):
-- The page loads with zero console errors, failed requests or CSP violations, under the production CSP.
-- No horizontal scrolling from 320 to 1920 px.
-- Navigation, scrollspy, skip link and back-to-top work.
-- Mobile menu: Escape and outside-click close it, focus returns to the button, the header stays sticky, and headings are not hidden behind it.
-- Role details, skill filters, publication search and copy-email work.
-- Print layout.
-- Both illustrations, including pausing and reduced motion.
-- An axe-core accessibility audit at desktop and phone sizes.
-- Every control is reachable with the keyboard.
-- The page is complete without JavaScript.
-- The 404 page.
+- **Clean loading:** every page loads with zero console errors, failed requests, CSP violations or third-party requests, on desktop and phone.
+- **Layout:**
+  - No horizontal scrolling at 11 widths from 320 to 1920 px on every page.
+  - Diagram labels never overlap each other, icons or zone borders, in either language or layout, and stay readable on laptops.
+  - On tablets and small laptops the diagram's controls stay in view beside it.
+  - The sticky phone header stays on one line at every width from 320 to 900 px, and names are never broken mid-word.
+  - The floating back-to-top button never covers the focused control.
+- **Navigation:**
+  - The menu reaches every page, and the language switch round trip works.
+  - Folder URLs, the `/de` redirect and clean page URLs such as `/cv` work.
+  - The CloudFront Function's own code is tested, including protection against open redirects.
+  - Mobile menu: Escape, focus and outside click.
+  - The sticky header never hides headings.
+- **Interactive features:** role details, skill filters, publication search, copy email and the printable CV, in both languages.
+- **Cell to cloud:**
+  - The diagram structure.
+  - The phone layout.
+  - Pause and play.
+  - Auto-scaling under a large-screen burst.
+  - Results reaching DynamoDB and all four outputs.
+  - Manual workers, also when switching from auto-scaling mid-burst.
+  - Reduced motion.
+  - The animation keeps running while its controls or results table are on screen.
+  - Resizing never changes the counters.
+- **Accessibility:** an axe-core audit of every page, plus checks that every control is reachable with the keyboard.
+- **Without JavaScript:** the pages are complete.
 
 ## Deploy to AWS (S3 + CloudFront)
 
-Requirements: AWS CLI v2 and credentials that can manage S3, CloudFront and CloudFormation.
+Requirements: AWS CLI v2, Python 3 with `pip install -r requirements.txt`, and credentials that can manage S3, CloudFront and CloudFormation.
 
-**1. Create the infrastructure** (once):
+**1. Create or update the infrastructure:**
 
 ```bash
 aws cloudformation deploy \
@@ -102,6 +155,8 @@ aws cloudformation deploy \
 This creates:
 - a private, encrypted, versioned S3 bucket that only CloudFront can read (Origin Access Control);
 - a CloudFront distribution with HTTP→HTTPS redirect, HTTP/2 and HTTP/3, compression and a custom 404 page;
+- a CloudFront Function that serves `/de/` from `/de/index.html`, redirects `/de` to `/de/` and clean page addresses such as `/cv` to `/cv.html`;
+- a cache policy that keeps the `?v=` asset version in the cache key, so a new deploy is never answered with an old stylesheet or script;
 - a response headers policy with CSP, HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP and CORP.
 
 **2. Publish the site** (every time it changes):
@@ -111,15 +166,17 @@ STACK_NAME=cv-site AWS_REGION=eu-central-1 scripts/deploy.sh --dry-run   # previ
 STACK_NAME=cv-site AWS_REGION=eu-central-1 scripts/deploy.sh
 ```
 
-The script uploads only the public files, with the right `Content-Type` and cache lifetime for each type:
-- HTML: 5 minutes.
-- CSS and JS: 1 year. The uploaded pages reference them as `site.css?v=<content hash>`, so a new deploy is picked up immediately.
-- Fonts: 1 year.
-- Images: 1 day.
+The script:
+1. builds the site for the stack's public address, which adds canonical links, `hreflang` language links and `sitemap.xml`;
+2. uploads each file type with the right `Content-Type` and cache lifetime, and stops if the build contains any other kind of file:
+   - HTML: 5 minutes.
+   - CSS and JS: 1 year. Pages reference them as `site.css?v=<content hash>`, so a new deploy is picked up immediately.
+   - Fonts: 1 year.
+   - Images, `robots.txt` and the sitemap: 1 day.
+3. removes files that are no longer part of the site. It does this only in the stack's own bucket: if you pass a different `BUCKET`, it uploads but deletes nothing, unless you also set `CONFIRM_PRUNE=<that bucket>`;
+4. invalidates the CloudFront cache.
 
-It also removes files that no longer exist locally, then invalidates the CloudFront cache.
-
-**3. Find the address**:
+**3. Find the address:**
 
 ```bash
 aws cloudformation describe-stacks --stack-name cv-site --region eu-central-1 \
@@ -137,31 +194,28 @@ aws cloudformation describe-stacks --stack-name cv-site --region eu-central-1 \
    ```
 
 3. Point the domain's DNS at the `DistributionDomainName` output: a Route 53 alias record, or a CNAME with any other DNS provider.
+4. Run `scripts/deploy.sh` again, so the canonical links and the sitemap use the new address.
 
 **Check the result.**
 - `curl -sI <SiteUrl>` should show the security headers.
-- [Mozilla HTTP Observatory](https://developer.mozilla.org/en-US/observatory) or [securityheaders.com](https://securityheaders.com) should grade it A or better.
+- `curl -sI <SiteUrl>de` should answer `301` with `location: /de/`, and `curl -sI <SiteUrl>cv` with `location: /cv.html`.
+- [Mozilla HTTP Observatory](https://developer.mozilla.org/en-US/observatory) or [securityheaders.com](https://securityheaders.com) should grade the site A or better.
 
-**Cost.** A personal site of this size normally stays within the AWS Free Tier for CloudFront and S3.
+**Cost.** A personal site of this size normally stays within the AWS Free Tier for CloudFront, CloudFront Functions and S3.
 
-**Teardown.** `aws cloudformation delete-stack --stack-name cv-site` removes the distribution. The bucket is retained on purpose, so that a stack deletion can never delete the content. Empty and delete it manually if it is no longer needed.
-
-## Updating content
-
-- All text lives in `index.html`. Each section is marked with a short comment, for example `<!-- Experience -->`.
-- When you add a publication or skill group, also update the counters, for example "Showing all 5 peer-reviewed papers". `test_static_counters_match_content` fails if they drift.
-- First-author and co-first-author papers carry `data-first="1"`.
-- If the CSP ever needs to change, change it in `infra/cloudfront-s3-site.yaml` **and** in the `<meta http-equiv="Content-Security-Policy">` tag of both HTML pages. A test enforces that they match.
-- Update "Last updated" in the footer when the content changes.
-- Run `python -m pytest`, then `scripts/deploy.sh`.
+**Teardown.** `aws cloudformation delete-stack --stack-name cv-site` removes the distribution. The bucket is retained on purpose, so that deleting the stack can never delete the content. Empty and delete it manually if it is no longer needed.
 
 ## Legal note for Germany
 
-A publicly reachable site with a professional purpose may need an *Impressum* (§ 5 DDG) and a short privacy notice. The site itself sets no cookies and loads nothing from third parties. CloudFront access logging is off by default. If you turn it on, mention it in the privacy notice. Please check the requirements for your situation; this is not legal advice.
+A publicly reachable site with a professional purpose may need an *Impressum* (§ 5 DDG) and a short privacy notice (*Datenschutzerklärung*).
+- The site itself sets no cookies and loads nothing from third parties.
+- CloudFront access logging is off by default. If you turn it on, mention it in the privacy notice.
+
+Please check the requirements for your situation; this is not legal advice.
 
 ## Licences
 
-- **Code:** the HTML structure, CSS, JavaScript, tests, CloudFormation template and deploy script are released under the [MIT licence](LICENSE). You are welcome to reuse them for your own site.
-- **Personal content:** the CV text, career history and other personal details in `index.html` are © Chukwuebuka William Okafornta, all rights reserved. They are not covered by the MIT licence.
+- **Code:** the HTML structure, CSS, JavaScript, build and deploy scripts, tests and CloudFormation template are released under the [MIT licence](LICENSE). You are welcome to reuse them for your own site.
+- **Personal content:** the CV text, career history and other personal details in `src/en/` and `src/de/` are © Chukwuebuka William Okafornta, all rights reserved. They are not covered by the MIT licence.
 - **Portrait:** `assets/img/portrait.jpg` is not covered by the MIT licence and may not be reused.
 - **Fonts:** [Literata](https://github.com/googlefonts/literata) and [Public Sans](https://github.com/uswds/public-sans), SIL Open Font License 1.1. The licence texts are in `assets/fonts/`.

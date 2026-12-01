@@ -1,21 +1,24 @@
-"""Static checks on the published files. Standard library only (html5lib and
-cfn-lint are optional), so these run anywhere in a fraction of a second."""
+"""Static checks on the built site, its sources and the tooling. Standard library
+plus the build's own Jinja2 (html5lib and cfn-lint are optional), so these run in
+a few seconds."""
 
 import json
+import os
+import posixpath
 import re
 import shutil
+import stat
 import subprocess
 from html.parser import HTMLParser
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
+from xml.etree import ElementTree
 
 import pytest
 
-from conftest import PAGE, ROOT, TEMPLATE, production_csp
+import build
+from conftest import ALL_PAGES, LANGS, PAGE_IDS, PAGES, ROOT, SRC, STRINGS, TEMPLATE, TEST_SITE_URL, page_file, production_csp
 
-PUBLISHED_TEXT_FILES = [ROOT / PAGE, ROOT / "404.html", ROOT / "robots.txt",
-                        ROOT / "assets/css/site.css", ROOT / "assets/css/noscript.css",
-                        ROOT / "assets/js/site.js", ROOT / "assets/img/favicon.svg"]
 LINKEDIN = "https://www.linkedin.com/in/chukwuebuka-william-okafornta-ph-d-b6a5578b/"
 EMAIL = "william.okafornta@gmail.com"
 
@@ -29,9 +32,12 @@ class Element:
         value = self.attrs.get(name, default)
         return default if value is None else value
 
+    def classes(self):
+        return self.get("class", "").split()
+
 
 class Collector(HTMLParser):
-    """Flat list of elements plus comments, inline scripts and heading text."""
+    """Flat list of elements plus comments, scripts and text."""
 
     VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
@@ -67,14 +73,9 @@ class Collector(HTMLParser):
 
 def parse(path):
     collector = Collector()
-    collector.feed(path.read_text(encoding="utf-8"))
+    collector.feed(Path(path).read_text(encoding="utf-8"))
     collector.close()
     return collector
-
-
-@pytest.fixture(scope="module")
-def doc():
-    return parse(ROOT / PAGE)
 
 
 def find(doc, tag=None, **attrs):
@@ -91,36 +92,52 @@ def csp_directives(policy):
     return {d.strip().split()[0]: " ".join(d.strip().split()[1:]) for d in policy.split(";") if d.strip()}
 
 
-# ---------- Document structure ----------
+def fmt(template, **values):
+    return re.sub(r"\{(\w+)\}", lambda m: str(values[m.group(1)]), template)
 
-def test_document_basics(doc):
+
+@pytest.fixture(scope="module")
+def docs(site):
+    """Parsed built pages keyed by (page, lang), plus the 404 page under ('404', 'en')."""
+    parsed = {(page, lang): parse(site / page_file(page, lang)) for page, lang in ALL_PAGES}
+    parsed[("404", "en")] = parse(site / "404.html")
+    return parsed
+
+
+ALL_WITH_404 = ALL_PAGES + [("404", "en")]
+IDS_WITH_404 = PAGE_IDS + ["404.html"]
+
+
+# ---------- Document structure (every page, both languages) ----------
+
+@pytest.mark.parametrize("key", ALL_PAGES, ids=PAGE_IDS)
+def test_document_basics(docs, key):
+    page, lang = key
+    doc = docs[key]
     assert doc.doctype and doc.doctype.lower() == "doctype html"
-    html = find(doc, "html")[0]
-    assert html.get("lang") == "en-GB"
+    assert find(doc, "html")[0].get("lang") == STRINGS[lang]["html_lang"]
     assert find(doc, "meta", charset="utf-8")
     viewport = find(doc, "meta", name="viewport")[0].get("content")
     assert "width=device-width" in viewport and "user-scalable=no" not in viewport and "maximum-scale" not in viewport
     title = find(doc, "title")[0].text.strip()
-    assert "Okafornta" in title and 30 <= len(title) <= 90
+    assert "Okafornta" in title and 30 <= len(title) <= 90, title
     description = find(doc, "meta", name="description")[0].get("content")
-    assert 70 <= len(description) <= 160, len(description)
+    assert 70 <= len(description) <= 160, (len(description), description)
 
 
-def test_html_is_well_formed():
+@pytest.mark.parametrize("key", ALL_WITH_404, ids=IDS_WITH_404)
+def test_html_is_well_formed(site, key):
     html5lib = pytest.importorskip("html5lib")
-    for page in (ROOT / PAGE, ROOT / "404.html"):
-        parser = html5lib.HTMLParser(strict=True, namespaceHTMLElements=False)
-        parser.parse(page.read_text(encoding="utf-8"))  # raises on any parse error
+    path = site / ("404.html" if key[0] == "404" else page_file(*key))
+    parser = html5lib.HTMLParser(strict=True, namespaceHTMLElements=False)
+    parser.parse(path.read_text(encoding="utf-8"))  # raises on any parse error
 
 
-def test_ids_are_unique(doc):
+@pytest.mark.parametrize("key", ALL_WITH_404, ids=IDS_WITH_404)
+def test_ids_unique_and_references_resolve(docs, key):
+    doc = docs[key]
     ids = [el.get("id") for el in doc.elements if el.get("id")]
-    duplicates = {i for i in ids if ids.count(i) > 1}
-    assert not duplicates, duplicates
-
-
-def test_in_page_links_and_aria_references_resolve(doc):
-    ids = {el.get("id") for el in doc.elements if el.get("id")}
+    assert len(ids) == len(set(ids)), {i for i in ids if ids.count(i) > 1}
     for el in doc.elements:
         href = el.get("href", "")
         if el.tag == "a" and href.startswith("#"):
@@ -130,64 +147,208 @@ def test_in_page_links_and_aria_references_resolve(doc):
                 assert ref in ids, f"line {el.line}: {attr}={ref} points nowhere"
 
 
-def test_single_h1_and_no_skipped_heading_levels(doc):
-    headings = [int(el.tag[1]) for el in doc.elements if re.fullmatch(r"h[1-6]", el.tag)]
-    assert headings.count(1) == 1
-    assert headings[0] == 1
+@pytest.mark.parametrize("key", ALL_WITH_404, ids=IDS_WITH_404)
+def test_single_h1_and_no_skipped_heading_levels(docs, key):
+    headings = [int(el.tag[1]) for el in docs[key].elements if re.fullmatch(r"h[1-6]", el.tag)]
+    assert headings.count(1) == 1 and headings[0] == 1, headings
     for previous, current in zip(headings, headings[1:]):
         assert current <= previous + 1, f"heading jumps from h{previous} to h{current}"
 
 
-def test_every_section_is_labelled_and_in_navigation(doc):
-    sections = [el for el in doc.elements if el.tag == "section"]
-    nav_targets = {el.get("href")[1:] for el in doc.elements if el.tag == "a" and el.get("href", "").startswith("#")}
-    for section in sections:
+@pytest.mark.parametrize("key", ALL_PAGES, ids=PAGE_IDS)
+def test_landmarks_sections_images_forms_and_buttons(docs, key):
+    doc = docs[key]
+    assert len(find(doc, "main")) == 1 and find(doc, "a", class_="skip")[0].get("href") == "#content"
+    for section in find(doc, "section"):
         assert section.get("aria-labelledby"), f"section #{section.get('id')} has no accessible name"
-        assert section.get("id") in nav_targets, f"section #{section.get('id')} missing from navigation"
-
-
-def test_images_have_alt_text_and_dimensions(doc):
     for img in find(doc, "img"):
         assert img.get("alt", "").strip(), f"line {img.line}: missing alt"
         assert img.get("width") and img.get("height"), f"line {img.line}: missing width/height (layout shift)"
-
-
-def test_form_controls_have_labels(doc):
     labelled = {el.get("for") for el in find(doc, "label")}
     for el in doc.elements:
         if el.tag in ("input", "select", "textarea"):
             assert el.get("id") in labelled or el.get("aria-label"), f"line {el.line}: unlabelled {el.tag}"
-
-
-def test_buttons_have_type_and_name(doc):
     for btn in find(doc, "button"):
         assert btn.get("type") in ("button", "submit", "reset"), f"line {btn.line}: button without type"
         assert btn.text.strip() or btn.get("aria-label"), f"line {btn.line}: button without accessible name"
+    for nav in find(doc, "nav"):
+        assert nav.get("aria-label"), f"line {nav.line}: unnamed navigation landmark"
+
+
+@pytest.mark.parametrize("key", ALL_PAGES, ids=PAGE_IDS)
+def test_navigation_marks_the_current_page(docs, key):
+    page, lang = key
+    doc = docs[key]
+    current = [a for a in doc.elements if a.tag == "a" and a.get("aria-current") == "page"]
+    nav_current = [a for a in current if a.text.strip() == STRINGS[lang]["pages"][page]["nav"]]
+    assert len(nav_current) == 1, [a.text for a in current]
+    assert len(find(doc, "a", **{"aria-current": "true"})) == 1, "the language switch marks the current language"
+
+
+@pytest.mark.parametrize("key", ALL_WITH_404, ids=IDS_WITH_404)
+def test_internal_links_and_assets_exist(site, docs, key):
+    page_path = PurePosixPath("404.html" if key[0] == "404" else page_file(*key))
+    for el in docs[key].elements:
+        for attr in ("src", "href"):
+            url = el.get(attr, "")
+            if not url or urlparse(url).scheme or url.startswith(("#", "//")):
+                continue
+            target = url.split("#")[0].split("?")[0]
+            resolved = PurePosixPath(target.lstrip("/")) if target.startswith("/") else page_path.parent / target
+            parts = []
+            for part in resolved.parts:
+                if part == "..":
+                    assert parts, f"{page_path} line {el.line}: {url} escapes the site root"
+                    parts.pop()
+                elif part != ".":
+                    parts.append(part)
+            file = site.joinpath(*parts) if parts else site
+            if url.endswith("/") or file.is_dir():
+                file = file / "index.html"
+            assert file.is_file(), f"{page_path} line {el.line}: {url} does not exist"
+
+
+@pytest.mark.parametrize("key", ALL_WITH_404, ids=IDS_WITH_404)
+def test_html_comments_are_only_section_markers(docs, key):
+    for comment in docs[key].comments:
+        assert len(comment.strip()) <= 40 and "\n" not in comment.strip(), f"unexpected comment: {comment!r}"
+
+
+# ---------- English and German twins ----------
+
+def _signature(doc, lang):
+    """Structure of a page with everything language-specific removed."""
+    out = []
+    for el in doc.elements:
+        if el.tag in ("html", "title", "meta", "link"):
+            continue
+        href = el.get("href", "")
+        if href and not urlparse(href).scheme and not href.startswith("#"):
+            href = "LOCAL"  # relative paths differ between /x.html and /de/x.html by design
+        data = tuple(sorted((k, v) for k, v in el.attrs.items() if k.startswith("data-") and k not in ("data-more", "data-less")))
+        out.append((el.tag, el.get("id", ""), el.get("class", ""), href, data, el.get("type", ""), el.get("for", "")))
+    return out
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_english_passages_on_german_pages_are_marked(docs, page):
+    """WCAG 3.1.2: screen readers switch pronunciation for text marked lang="en"."""
+    doc = docs[(page, "de")]
+    role = [el for el in doc.elements if el.tag == "p" and el.get("class") == "role"]
+    assert len(role) == 1 and role[0].get("lang") == "en", "the English job title in the header"
+    for el in doc.elements:
+        cls = el.get("class", "")
+        if cls == "pub-title":
+            assert el.get("lang") == "en", f"line {el.line}: English paper title"
+        if cls.startswith("badge") and el.get("lang") is None:
+            parent_lang = [p.get("lang") for p in doc.elements if p.line == el.line and p.tag in ("p", "h3") and p.get("lang")]
+            assert not parent_lang, f"line {el.line}: a German badge inside an English title needs lang=\"de\""
+    english_titles = ("Python for Data Science", "Quantitative Bio-image Analysis", "Deep Learning for Microscopy", "AWS re/Start")
+    for el in doc.elements:
+        if el.tag == "h3" and el.text.startswith(english_titles):
+            assert el.get("lang") == "en", f"line {el.line}: {el.text}"
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_german_page_mirrors_english_structure(docs, page):
+    en, de = _signature(docs[(page, "en")], "en"), _signature(docs[(page, "de")], "de")
+    assert len(en) == len(de), f"{page}: {len(en)} elements in English, {len(de)} in German"
+    for i, (a, b) in enumerate(zip(en, de)):
+        assert a == b, f"{page}: element {i} differs: {a} vs {b}"
+
+
+def resolve_link(from_file, href):
+    """Site-relative file a relative link points to, e.g. ('de/x.html', '../') -> 'index.html'."""
+    path = posixpath.normpath(posixpath.join(posixpath.dirname(from_file), href))
+    if href.endswith("/"):
+        path = "index.html" if path == "." else path + "/index.html"
+    return path
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_language_switch_links_to_the_twin_page(docs, page):
+    for lang in LANGS:
+        switch = [a for a in docs[(page, lang)].elements if a.tag == "a" and a.get("hreflang")]
+        assert sorted(a.get("hreflang") for a in switch) == ["de", "en"]
+        for a in switch:
+            assert resolve_link(page_file(page, lang), a.get("href")) == page_file(page, a.get("hreflang")), (lang, a.get("href"))
+            assert a.get("lang") == a.get("hreflang")
+
+
+@pytest.mark.parametrize("key", ALL_PAGES, ids=PAGE_IDS)
+def test_page_links_stay_in_the_same_language(docs, key):
+    page, lang = key
+    for a in find(docs[key], "a"):
+        href = a.get("href", "")
+        if not href or urlparse(href).scheme or href.startswith("#") or a.get("hreflang"):
+            continue
+        target = resolve_link(page_file(page, lang), href.split("#")[0])
+        if target.endswith(".html"):
+            assert target.startswith("de/") == (lang == "de"), f"{page_file(page, lang)}: {href} switches language"
+
+
+ENGLISH_UI = ["Skip to main content", "opens in a new tab", "Show all details", "Email me", "Last updated",
+              "Pause animation", "Showing all", "Experience and education", "Copy email address", "Back to top",
+              "Search publications", "First or co-first author", "Print or save as PDF", "Let’s talk", "Bars show"]
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_german_pages_have_no_untranslated_interface_text(site, page):
+    html = (site / page_file(page, "de")).read_text(encoding="utf-8")
+    for phrase in ENGLISH_UI:
+        assert phrase not in html, f"de/{page}: untranslated '{phrase}'"
+
+
+def _shape(value):
+    if isinstance(value, dict):
+        return {k: _shape(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return ["list", len(value)]
+    return type(value).__name__
+
+
+def test_interface_strings_exist_in_both_languages():
+    assert _shape(STRINGS["en"]) == _shape(STRINGS["de"])
+    assert set(STRINGS["en"]["pages"]) == set(PAGES)
+
+
+def test_every_english_template_has_a_german_twin():
+    en = sorted(p.name for p in (SRC / "en").glob("*.html"))
+    de = sorted(p.name for p in (SRC / "de").glob("*.html"))
+    assert en == de
+    for page in PAGES:
+        assert f"{page}.html" in en
 
 
 # ---------- Security ----------
 
-def test_no_inline_code_or_styles(doc):
+@pytest.mark.parametrize("key", ALL_WITH_404, ids=IDS_WITH_404)
+def test_no_inline_code_or_styles(docs, key):
+    doc = docs[key]
     for el in doc.elements:
         for name in el.attrs:
             assert not name.startswith("on"), f"line {el.line}: inline event handler {name}"
         assert "style" not in el.attrs, f"line {el.line}: inline style attribute (blocked by CSP)"
-        for attr in ("href", "src", "action"):
-            assert not el.get(attr, "").strip().lower().startswith(("javascript:", "data:text/html")), f"line {el.line}"
+        for attr in ("href", "src", "action", "formaction"):
+            assert not el.get(attr, "").strip().lower().startswith(("javascript:", "data:", "vbscript:")), f"line {el.line}"
     assert not find(doc, "style"), "inline <style> is blocked by the CSP"
     for tag in ("iframe", "object", "embed", "form", "base"):
         assert not find(doc, tag), f"unexpected <{tag}>"
     for script in doc.scripts:
-        assert script.get("src") or script.get("type") == "application/ld+json", f"line {script.line}: inline script"
+        data_block = script.get("type") in ("application/ld+json", "application/json")
+        assert script.get("src") or data_block, f"line {script.line}: inline script"
+        if data_block:
+            json.loads(script.text)  # data blocks must be valid JSON, never code
+            assert "</" not in script.text, "a data block must not be able to close its <script> tag"
 
 
-def test_meta_csp_matches_cloudfront_policy():
+@pytest.mark.parametrize("key", ALL_WITH_404, ids=IDS_WITH_404)
+def test_meta_csp_matches_cloudfront_policy(docs, key):
     expected = csp_directives(production_csp())
     expected.pop("frame-ancestors")  # not allowed in <meta>; sent as an HTTP header only
-    for page in (ROOT / PAGE, ROOT / "404.html"):
-        meta = [el for el in parse(page).elements if el.tag == "meta" and el.get("http-equiv") == "Content-Security-Policy"]
-        assert len(meta) == 1, page.name
-        assert csp_directives(meta[0].get("content")) == expected, page.name
+    meta = [el for el in docs[key].elements if el.tag == "meta" and el.get("http-equiv") == "Content-Security-Policy"]
+    assert len(meta) == 1
+    assert csp_directives(meta[0].get("content")) == expected
 
 
 def test_production_csp_is_strict():
@@ -203,13 +364,24 @@ def test_template_hardening():
     for required in ("BlockPublicAcls: true", "RestrictPublicBuckets: true", "SSEAlgorithm: AES256",
                      "ObjectOwnership: BucketOwnerEnforced", "ViewerProtocolPolicy: redirect-to-https",
                      "OriginAccessControlOriginType: s3", "aws:SecureTransport", "AWS:SourceArn",
-                     "MinimumProtocolVersion: TLSv1.2_2021", "StrictTransportSecurity", "FrameOption: DENY"):
+                     "MinimumProtocolVersion: TLSv1.2_2021", "StrictTransportSecurity", "FrameOption: DENY",
+                     "Runtime: cloudfront-js-2.0", "EventType: viewer-request"):
         assert required in text, required
     assert "WebsiteConfiguration" not in text, "public S3 website hosting must stay disabled"
 
 
-def test_external_links_are_https_and_isolated(doc):
-    for a in find(doc, "a"):
+def test_asset_version_is_part_of_the_cloudfront_cache_key():
+    """Pages load site.css?v=<hash>; if CloudFront ignored "v", a deploy could be answered with an old file for a year."""
+    text = TEMPLATE.read_text(encoding="utf-8")
+    assert "CachePolicyId: !Ref CachePolicy" in text
+    assert re.search(r"QueryStringBehavior: whitelist\n\s+QueryStrings: \[v\]", text)
+
+
+@pytest.mark.parametrize("key", ALL_WITH_404, ids=IDS_WITH_404)
+def test_external_links_are_https_isolated_and_announced(docs, key):
+    lang = key[1]
+    new_tab = STRINGS[lang]["new_tab"].strip()
+    for a in find(docs[key], "a"):
         href = a.get("href", "")
         if href.startswith(("http://", "https://")):
             assert href.startswith("https://"), f"line {a.line}: insecure link {href}"
@@ -217,28 +389,15 @@ def test_external_links_are_https_and_isolated(doc):
         if a.get("target") == "_blank":
             rel = a.get("rel", "").split()
             assert "noopener" in rel and "noreferrer" in rel, f"line {a.line}: missing rel=noopener noreferrer"
-            assert "opens in a new tab" in a.text, f"line {a.line}: new-tab links must say so to screen readers"
+            assert new_tab in a.text, f"line {a.line}: new-tab links must say so to screen readers"
 
 
-def test_no_third_party_resources(doc):
-    for el in doc.elements:
-        if el.tag in ("script", "img", "source") or (el.tag == "link" and el.get("rel") != "canonical"):
+@pytest.mark.parametrize("key", ALL_WITH_404, ids=IDS_WITH_404)
+def test_no_third_party_resources(docs, key):
+    for el in docs[key].elements:
+        if el.tag in ("script", "img", "source", "audio", "video") or (el.tag == "link" and el.get("rel") not in ("canonical", "alternate")):
             url = el.get("src") or el.get("href") or ""
             assert not urlparse(url).scheme and not url.startswith("//"), f"line {el.line}: third-party resource {url}"
-
-
-def test_local_references_exist(doc):
-    for page in (ROOT / PAGE, ROOT / "404.html"):
-        for el in parse(page).elements:
-            for attr in ("src", "href"):
-                url = el.get(attr, "")
-                if not url or urlparse(url).scheme or url.startswith(("#", "//")) or url == "/":
-                    continue
-                target = ROOT / url.lstrip("/").split("#")[0].split("?")[0]
-                assert target.is_file(), f"{page.name} line {el.line}: {url} does not exist"
-    css = (ROOT / "assets/css/site.css").read_text(encoding="utf-8")
-    for url in re.findall(r'url\("?([^")]+)"?\)', css):
-        assert (ROOT / "assets/css" / url).resolve().is_file(), f"site.css: {url} does not exist"
 
 
 def test_javascript_avoids_dangerous_sinks():
@@ -246,7 +405,8 @@ def test_javascript_avoids_dangerous_sinks():
     assert '"use strict"' in js
     for pattern in (r"\.innerHTML\b", r"\.outerHTML\b", r"insertAdjacentHTML", r"document\.write",
                     r"\beval\s*\(", r"new\s+Function\s*\(", r"setTimeout\s*\(\s*['\"]", r"setInterval\s*\(\s*['\"]",
-                    r"setAttribute\(\s*['\"]style", r"localStorage", r"\bfetch\s*\(", r"XMLHttpRequest"):
+                    r"setAttribute\(\s*['\"](style|on\w+|href|src)", r"localStorage", r"sessionStorage", r"document\.cookie",
+                    r"\bfetch\s*\(", r"XMLHttpRequest", r"WebSocket", r"postMessage", r"location\s*=", r"\.src\s*="):
         assert not re.search(pattern, js), f"site.js uses {pattern}"
 
 
@@ -259,11 +419,13 @@ def test_css_media_blocks_are_not_duplicated():
     assert len(sections) == len(set(sections)), "a stylesheet section appears twice"
 
 
-def test_css_has_no_remote_imports():
+def test_css_has_no_remote_imports_and_local_urls_exist():
     for name in ("site.css", "noscript.css"):
         css = (ROOT / "assets/css" / name).read_text(encoding="utf-8")
         assert "@import" not in css
         assert not re.search(r"url\(\s*['\"]?(https?:)?//", css), name
+        for url in re.findall(r'url\("?([^")]+)"?\)', css):
+            assert (ROOT / "assets/css" / url).resolve().is_file(), f"{name}: {url} does not exist"
 
 
 def test_portrait_has_no_metadata():
@@ -276,7 +438,7 @@ def test_portrait_has_no_metadata():
         i += 2 + length
 
 
-# ---------- No AI watermarks, prompts or placeholders ----------
+# ---------- No AI watermarks, prompts, placeholders or private data ----------
 
 FORBIDDEN = re.compile(
     r"chat\s?gpt|openai|claude|anthropic|gemini|copilot|\bllm\b|language model|as an ai|ai[- ]generated|"
@@ -285,60 +447,88 @@ FORBIDDEN = re.compile(
     re.I,
 )
 HIDDEN_CHARS = re.compile("[­​-‏‪-‮⁠-⁤⁦-⁩﻿\U000e0000-\U000e007f]")
+PRIVATE = re.compile(r"\+49|\+234|birth", re.I)
 
 
-@pytest.mark.parametrize("path", PUBLISHED_TEXT_FILES, ids=lambda p: p.name)
-def test_no_ai_watermarks_or_placeholders(path):
+def _published_and_source_files():
+    files = [ROOT / "assets/css/site.css", ROOT / "assets/css/noscript.css", ROOT / "assets/js/site.js",
+             ROOT / "assets/img/favicon.svg", SRC / "strings.json", ROOT / "README.md"]
+    files += sorted(SRC.rglob("*.html")) + sorted(SRC.glob("*.xml"))
+    return files
+
+
+@pytest.mark.parametrize("path", _published_and_source_files(), ids=lambda p: str(p.relative_to(ROOT)))
+def test_no_ai_watermarks_placeholders_or_private_details(path):
     text = path.read_text(encoding="utf-8")
     match = FORBIDDEN.search(text)
     assert not match, f"{path.name}: found '{match.group(0)}'"
     hidden = HIDDEN_CHARS.search(text)
     assert not hidden, f"{path.name}: hidden character U+{ord(hidden.group(0)):04X}"
+    private = PRIVATE.search(text)
+    assert not private, f"{path.name}: private detail '{private.group(0)}'"
 
 
-def test_html_comments_are_only_section_markers(doc):
-    for comment in doc.comments:
-        assert len(comment.strip()) <= 40 and "\n" not in comment.strip(), f"unexpected comment: {comment!r}"
+def test_built_pages_are_free_of_watermarks(site):
+    for path in list(site.rglob("*.html")) + [site / "robots.txt"]:
+        text = path.read_text(encoding="utf-8")
+        assert not FORBIDDEN.search(text) and not HIDDEN_CHARS.search(text), path
 
 
 # ---------- Content integrity ----------
 
-def test_structured_data_is_valid(doc):
-    blocks = [s for s in doc.scripts if s.get("type") == "application/ld+json"]
+@pytest.mark.parametrize("lang", LANGS)
+def test_structured_data_is_valid(docs, lang):
+    blocks = [s for s in docs[("index", lang)].scripts if s.get("type") == "application/ld+json"]
     assert len(blocks) == 1
     data = json.loads(blocks[0].text)
     assert data["@type"] == "Person" and data["name"] == "Chukwuebuka William Okafornta"
     assert LINKEDIN in data["sameAs"] and all(u.startswith("https://") for u in data["sameAs"])
 
 
-def test_linkedin_points_to_the_real_profile(doc):
+@pytest.mark.parametrize("key", ALL_PAGES, ids=PAGE_IDS)
+def test_contact_details_are_consistent(docs, key):
+    doc = docs[key]
     links = [a.get("href") for a in find(doc, "a") if "linkedin.com" in a.get("href", "")]
     assert links and all(href == LINKEDIN for href in links), links
-
-
-def test_email_is_consistent(doc):
     addresses = {a.get("href")[7:] for a in find(doc, "a") if a.get("href", "").startswith("mailto:")}
     assert addresses == {EMAIL}
-    assert find(doc, "button", id="copyEmail")[0].get("data-email") == EMAIL
+    for btn in find(doc, "button", id="copyEmail"):
+        assert btn.get("data-email") == EMAIL
 
 
-def test_publication_dois_are_well_formed(doc):
-    dois = [a for a in find(doc, "a") if a.get("href", "").startswith("https://doi.org/")]
+@pytest.mark.parametrize("lang", LANGS)
+def test_publication_dois_are_well_formed(docs, lang):
+    dois = [a for a in find(docs[("publications", lang)], "a") if a.get("href", "").startswith("https://doi.org/")]
     assert len(dois) >= 5
     for a in dois:
         assert re.fullmatch(r"https://doi\.org/10\.\d{4,9}/[^\s\"<>]+", a.get("href")), a.get("href")
-        label = a.text.split(" (opens in a new tab)")[0].strip()
+        label = a.text.split("(")[0].strip()
         if label.startswith("doi:"):
             assert label[4:] == a.get("href")[len("https://doi.org/"):], f"label and link disagree: {label}"
 
 
-def test_static_counters_match_content(doc):
-    pubs = [el for el in doc.elements if el.tag == "li" and "pub" in el.get("class", "").split()]
-    skills = [el for el in doc.elements if "skill" in el.get("class", "").split()]
-    assert find(doc, "p", id="pubCount")[0].text.strip() == f"Showing all {len(pubs)} peer-reviewed papers"
-    assert find(doc, "p", id="skillCount")[0].text.strip() == f"Showing all {len(skills)} skill groups"
-    first = [p for p in pubs if p.get("data-first") == "1"]
-    assert len(first) == 2
+@pytest.mark.parametrize("lang", LANGS)
+def test_static_counters_match_content(docs, lang):
+    js = STRINGS[lang]["js"]
+    pubs_doc, skills_doc, exp_doc = docs[("publications", lang)], docs[("skills", lang)], docs[("experience", lang)]
+    pubs = [el for el in pubs_doc.elements if el.tag == "li" and "pub" in el.classes()]
+    skills = [el for el in skills_doc.elements if "skill" in el.classes()]
+    assert find(pubs_doc, "p", id="pubCount")[0].text.strip() == fmt(js["pubsAll"], n=len(pubs))
+    assert find(skills_doc, "p", id="skillCount")[0].text.strip() == fmt(js["skillsAll"], n=len(skills))
+    assert len([p for p in pubs if p.get("data-first") == "1"]) == 2
+    extras = [el for el in exp_doc.elements if el.tag == "li" and "extra" in el.classes()]
+    toggle = find(exp_doc, "button", class_="toggle")[0]
+    assert f"({len(extras)} " in toggle.get("data-more") and toggle.text.strip() == toggle.get("data-more")
+    chips = {el.get("data-filter") for el in skills_doc.elements if el.get("data-filter")}
+    assert chips - {"all"} == {el.get("data-cat") for el in skills}, "every filter has skills and every skill a filter"
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_cell_to_cloud_is_presented_as_a_proposal(docs, lang):
+    text = " ".join(el.text for el in docs[("cell-to-cloud", lang)].elements if el.tag in ("p", "h1")).lower()
+    words = ("proposed", "not a deployed system") if lang == "en" else ("vorschlag", "kein produktiv betriebenes system")
+    for word in words:
+        assert word in text, word
 
 
 def test_font_licences_are_shipped():
@@ -346,6 +536,106 @@ def test_font_licences_are_shipped():
     assert (ROOT / "assets/fonts/OFL-PublicSans.txt").is_file()
     for font in (ROOT / "assets/fonts").glob("*.woff2"):
         assert font.read_bytes()[:4] == b"wOF2", font.name
+
+
+# ---------- Build ----------
+
+def test_build_outputs_every_page_and_no_sources(site):
+    expected = {page_file(p, lang) for p, lang in ALL_PAGES} | {"404.html"}
+    built = {p.relative_to(site).as_posix() for p in site.rglob("*.html")}
+    assert built == expected
+    assert not list(site.rglob("_*.html")) and not (site / "strings.json").exists()
+    assert (site / "robots.txt").read_text() == "User-agent: *\nAllow: /\n"
+    assert not (site / "sitemap.xml").exists(), "no sitemap without a public URL"
+
+
+def test_assets_are_cache_busted_by_content_hash(site, docs):
+    links = [el.get("href") or el.get("src") for el in docs[("index", "en")].elements
+             if el.tag in ("link", "script") and "assets/" in (el.get("href") or el.get("src") or "")]
+    for name in build.HASHED_ASSETS:
+        expected = f"assets/{name}?v={build.content_hash(ROOT / 'assets' / name)}"
+        assert expected in links, (expected, links)
+
+
+def test_build_with_site_url_adds_canonical_hreflang_and_sitemap(site_with_url):
+    doc = parse(site_with_url / "de/skills.html")
+    links = {(el.get("rel"), el.get("hreflang")): el.get("href") for el in find(doc, "link")}
+    assert links[("canonical", None)] == TEST_SITE_URL + "de/skills.html"
+    assert links[("alternate", "en")] == TEST_SITE_URL + "skills.html"
+    assert links[("alternate", "de")] == TEST_SITE_URL + "de/skills.html"
+    assert links[("alternate", "x-default")] == TEST_SITE_URL + "skills.html"
+    sitemap = ElementTree.parse(site_with_url / "sitemap.xml").getroot()
+    ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    locs = [loc.text for loc in sitemap.findall("s:url/s:loc", ns)]
+    assert len(locs) == len(PAGES) * len(LANGS) and TEST_SITE_URL in locs and TEST_SITE_URL + "de/" in locs
+    assert f"Sitemap: {TEST_SITE_URL}sitemap.xml" in (site_with_url / "robots.txt").read_text()
+    home = parse(site_with_url / "index.html")
+    data = json.loads([s for s in home.scripts if s.get("type") == "application/ld+json"][0].text)
+    assert data["url"] == TEST_SITE_URL and data["image"].startswith(TEST_SITE_URL)
+
+
+@pytest.mark.parametrize("bad", [
+    "http://cv.okafornta.test/", "https://cv.okafornta.test/?x=1", "https://cv.okafornta.test/?", "https://cv.okafornta.test/#top",
+    "javascript:alert(1)", "cv.okafornta.test", "https://cv.okafornta.test\nDisallow: /", "https://cv.okafornta.test/a b",
+    "https://user:pw@cv.okafornta.test/", "https://cv.okafornta.test:8443/", "https://cv.okafornta.test:x/", 'https://cv.okafornta.test/"',
+    "https://localhost/", "https://cv.okafornta.test/\u00fc/"])
+def test_build_rejects_unsafe_site_urls(tmp_path, bad):
+    with pytest.raises(SystemExit):
+        build.build(tmp_path / "dist", bad)
+
+
+@pytest.mark.parametrize("given, expected", [
+    ("https://cv.okafornta.test", "https://cv.okafornta.test/"),
+    ("https://CV.Okafornta.test/cv", "https://cv.okafornta.test/cv/"),
+    ("https://d111111abcdef8.cloudfront.net/", "https://d111111abcdef8.cloudfront.net/")])
+def test_site_url_is_rebuilt_from_its_parts(given, expected):
+    assert build.normalise_site_url(given) == expected
+
+
+@pytest.mark.parametrize("target", [ROOT, ROOT / "src", ROOT / "assets", ROOT / "assets/sub", ROOT / ".git", ROOT / "scripts",
+                                    ROOT / "tests", ROOT / "dist/sub", ROOT.parent])
+def test_build_never_deletes_the_project(target):
+    with pytest.raises(SystemExit):
+        build.build(target)
+
+
+def test_build_only_replaces_a_folder_that_holds_an_earlier_build(tmp_path):
+    other = tmp_path / "notes"
+    other.mkdir()
+    (other / "todo.txt").write_text("keep me")
+    with pytest.raises(SystemExit):
+        build.build(other)
+    assert (other / "todo.txt").read_text() == "keep me"
+    out = build.build(tmp_path / "site")   # a new folder
+    build.build(out)                       # an earlier build may be replaced
+    assert (out / "index.html").is_file()
+
+
+def test_build_publishes_only_known_asset_types(tmp_path, monkeypatch):
+    assets = tmp_path / "assets"
+    shutil.copytree(ROOT / "assets", assets)
+    for stray in (".DS_Store", "img/Thumbs.db", "img/original-photo.heic", "notes.docx", "css/.hidden.css"):
+        (assets / stray).write_text("private")
+    monkeypatch.setattr(build, "ASSETS", assets)
+    out = build.build(tmp_path / "site")
+    published = {p.relative_to(out / "assets").as_posix() for p in (out / "assets").rglob("*") if p.is_file()}
+    assert published == {p.relative_to(ROOT / "assets").as_posix() for p in (ROOT / "assets").rglob("*") if p.is_file()}
+
+
+def test_templates_escape_interface_strings(tmp_path, monkeypatch):
+    """Text from strings.json is escaped, so a stray '<' can never become markup."""
+    original = build.json.loads
+
+    def tampered(text, *a, **k):
+        data = original(text, *a, **k)
+        if isinstance(data, dict) and "en" in data:
+            data["en"]["status"] = "<img src=x onerror=alert(1)>"
+        return data
+
+    monkeypatch.setattr(build.json, "loads", tampered)
+    out = build.build(tmp_path / "dist")
+    html = (out / "index.html").read_text(encoding="utf-8")
+    assert "<img src=x" not in html and "&lt;img src=x" in html
 
 
 # ---------- Tooling ----------
@@ -358,15 +648,82 @@ def test_deploy_script_syntax():
     assert result.returncode == 0, result.stderr
 
 
+def test_deploy_dry_run_with_a_stub_aws_cli(tmp_path):
+    """Run deploy.sh against a fake `aws` that only records its arguments."""
+    bash = shutil.which("bash")
+    if not bash:
+        pytest.skip("bash not available")
+    stub_dir = tmp_path / "bin"
+    stub_dir.mkdir()
+    log = tmp_path / "aws.log"
+    stub = stub_dir / "aws"
+    # Answers the stack lookups like CloudFormation would; records every call.
+    stub.write_text('#!/usr/bin/env bash\necho "$*" >> "$AWS_LOG"\n'
+                    'if [[ "$1" == cloudformation ]]; then\n'
+                    '  case "$*" in *BucketName*) echo stack-bucket;; *DistributionId*) echo E123TEST;; *SiteUrl*) echo "$TEST_SITE";; esac\n'
+                    'fi\n')
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+
+    def deploy(**extra):
+        log.write_text("")
+        env = {**os.environ, "PATH": f"{stub_dir}:{os.environ['PATH']}", "AWS_LOG": str(log), "TEST_SITE": TEST_SITE_URL,
+               "PYTHON": shutil.which("python") or "python3", **extra}
+        for name in ("BUCKET", "DISTRIBUTION_ID", "SITE_URL", "CONFIRM_PRUNE"):
+            if name not in extra:
+                env.pop(name, None)
+        result = subprocess.run([bash, str(ROOT / "scripts/deploy.sh"), "--dry-run"], capture_output=True, text=True, env=env, cwd=tmp_path)
+        assert result.returncode == 0, result.stdout + result.stderr
+        return [c for c in log.read_text().splitlines() if not c.startswith("cloudformation ")], result.stderr
+
+    calls, _ = deploy()
+    assert all("--dryrun" in c for c in calls), "every call must be a dry run"
+    assert not any("create-invalidation" in c for c in calls)
+    assert any('--include *.html --content-type text/html; charset=utf-8 --cache-control public, max-age=300' in c for c in calls)
+    assert any("sync . s3://stack-bucket --region" in c and "--delete" in c for c in calls)
+    assert any("sitemap.xml --content-type application/xml" in c for c in calls)
+    assert not any(" s3://stack-bucket/. " in c or "s3://stack-bucket/./" in c for c in calls), "no keys starting with ./"
+
+    # A bucket that is not the stack's own may hold other files: upload, but never delete.
+    calls, stderr = deploy(BUCKET="shared-bucket")
+    assert any("s3://shared-bucket/" in c for c in calls)
+    assert not any("--delete" in c for c in calls) and "CONFIRM_PRUNE=shared-bucket" in stderr
+    calls, _ = deploy(BUCKET="shared-bucket", CONFIRM_PRUNE="shared-bucket")
+    assert any("sync . s3://shared-bucket --region" in c and "--delete" in c for c in calls)
+
+
 def test_home_page_name_is_consistent():
-    """The page CloudFront serves at "/" must be the page the deploy script uploads and the tests check."""
-    assert PAGE == "index.html"
+    """The page CloudFront serves at "/" must be the page the build writes and the deploy checks."""
     template = TEMPLATE.read_text(encoding="utf-8")
     root_default = re.search(r"^  DefaultRootObject:\n(?:    .*\n)*?    Default: (\S+)", template, re.M)
-    assert root_default and root_default.group(1) == PAGE
+    assert root_default and root_default.group(1) == "index.html" == page_file("index", "en")
     deploy = (ROOT / "scripts/deploy.sh").read_text(encoding="utf-8")
-    assert deploy.count(f"for page in {PAGE} 404.html; do") == 2
-    assert not list(ROOT.glob("main_v*.html")), "versioned page names belong in Git history, not in file names"
+    assert "index.html de/index.html 404.html" in deploy
+    assert not list(ROOT.glob("main*.html")) and not (ROOT / "index.html").exists(), "pages are built from src/, not kept at the root"
+
+
+def test_github_actions_are_pinned_and_least_privilege():
+    workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+    uses = re.findall(r"uses:\s*(\S+)", workflow)
+    assert uses
+    for ref in uses:
+        assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", ref), f"{ref} is not pinned to a commit SHA"
+    assert re.search(r"^permissions:\s*\n\s+contents: read", workflow, re.M)
+    assert "persist-credentials: false" in workflow
+    assert "pull_request_target" not in workflow
+
+
+def test_python_dependencies_are_pinned():
+    for name in ("requirements.txt", "requirements-dev.txt"):
+        for line in (ROOT / name).read_text().splitlines():
+            line = line.split("#")[0].strip()
+            if line and not line.startswith("-r"):
+                assert re.fullmatch(r"[A-Za-z0-9_.-]+==[\w.]+", line), f"{name}: {line} is not pinned"
+
+
+def test_gitignore_keeps_private_and_generated_files_out():
+    ignored = (ROOT / ".gitignore").read_text().splitlines()
+    for pattern in ("dist/", "*LinkedInDataExport*", "*.csv", "*.zip", ".env", "*.pem", ".claude/"):
+        assert pattern in ignored, pattern
 
 
 def test_cloudformation_template_lints():

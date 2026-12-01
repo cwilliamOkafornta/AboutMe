@@ -1,0 +1,198 @@
+{
+  "en": {
+    "html_lang": "en-GB",
+    "og_locale": "en_GB",
+    "lang_name": "English",
+    "lang_short": "EN",
+    "skip": "Skip to main content",
+    "header_label": "Profile and navigation",
+    "role": "Cloud Data Engineer & Computational Biologist",
+    "role_lang": "",
+    "location": "Dresden, Germany · remote or hybrid",
+    "status": "Open to data and cloud engineering roles",
+    "portrait_alt": "Portrait of Dr. Chukwuebuka William Okafornta",
+    "menu": "Menu",
+    "nav_label": "Main pages",
+    "lang_label": "Language",
+    "links_label": "Profiles and contact",
+    "email": "Email",
+    "new_tab": " (opens in a new tab)",
+    "cv_button": "CV and PDF",
+    "footer_updated": "Last updated December 2026",
+    "footer_privacy": "This site sets no cookies and uses no analytics or third-party services.",
+    "to_top": "Back to top",
+    "pages": {
+      "index": {
+        "nav": "Home",
+        "title": "Dr. Chukwuebuka William Okafornta | Cloud Data Engineer & Computational Biologist",
+        "description": "Cloud data engineer and computational biologist (PhD, TU Dresden) building Python ETL pipelines and Docker tools for large-scale bioimage data."
+      },
+      "experience": {
+        "nav": "Experience",
+        "title": "Experience and education | Dr. Chukwuebuka William Okafornta",
+        "description": "Roles, education, certifications and languages: PhD research at TU Dresden, bioimage data pipelines, biotech research and earlier work."
+      },
+      "projects": {
+        "nav": "Projects",
+        "title": "Projects | Dr. Chukwuebuka William Okafornta",
+        "description": "Open-source bioimage analysis tools, a Streamlit data app and this AWS-hosted website, defined as infrastructure as code and tested in CI."
+      },
+      "cell-to-cloud": {
+        "nav": "Cell to cloud",
+        "title": "From cell to cloud | Dr. Chukwuebuka William Okafornta",
+        "description": "A proposed AWS design for processing bioimage data in parallel: microscope, S3, queue, auto-scaling workers, DynamoDB, dashboards and ML."
+      },
+      "skills": {
+        "nav": "Skills",
+        "title": "Skills | Dr. Chukwuebuka William Okafornta",
+        "description": "Data engineering, AWS cloud and DevOps, programming and machine learning, computational biology, lab science and leadership skills."
+      },
+      "publications": {
+        "nav": "Publications",
+        "title": "Publications | Dr. Chukwuebuka William Okafornta",
+        "description": "Peer-reviewed papers, including first-author work in Nature Communications on how spindle elongation and chromosome segregation scale with cell size."
+      },
+      "cv": {
+        "nav": "CV",
+        "title": "CV | Dr. Chukwuebuka William Okafornta",
+        "description": "Complete CV of Dr. Chukwuebuka William Okafornta, ready to print or save as PDF: experience, education, skills, projects and publications."
+      }
+    },
+    "js": {
+      "locale": "en-GB",
+      "menu": "Menu",
+      "close": "Close",
+      "copied": "Email address copied",
+      "skillsAll": "Showing all {n} skill groups",
+      "skillsSome": "Showing {shown} of {n} skill groups",
+      "pubsAll": "Showing all {n} peer-reviewed papers",
+      "pubsSome": "Showing {shown} of {n} papers",
+      "cellFull": "Cell at full size.",
+      "cellPct": "Cell at {v}% of full size.",
+      "cellValue": "{v}% of full size",
+      "flow": {
+        "zones": {"lab": "LAB", "cloud": "AWS CLOUD · EU (FRANKFURT)", "vpc": "PRIVATE VPC"},
+        "nodes": {
+          "mic": ["1 · Acquire", "Microscope"],
+          "zarr": ["2 · Convert", "OME-Zarr"],
+          "s3": ["3 · Upload", "Amazon S3"],
+          "lambda": ["4 · Validate", "AWS Lambda"],
+          "sqs": ["Queue", "Amazon SQS"],
+          "cluster": ["5 · Process", "Docker · AWS Batch"],
+          "table": ["6 · Extract", "Feature table"],
+          "db": ["7 · Store", "DynamoDB"],
+          "dash": ["Dashboards", "QuickSight"],
+          "ml": ["ML models", "SageMaker"],
+          "auto": ["Automation", "Alerts · SNS"],
+          "render": ["Rendering", "3D views"]
+        },
+        "use": "8 · Use the data",
+        "pause": "Pause animation",
+        "play": "Play animation",
+        "worker1": "{n} worker",
+        "workerN": "{n} workers",
+        "phases": ["Prophase", "Metaphase", "Anaphase", "Telophase"],
+        "pass": "Pass",
+        "flag": "Flag"
+      }
+    }
+  },
+  "de": {
+    "html_lang": "de-DE",
+    "og_locale": "de_DE",
+    "lang_name": "Deutsch",
+    "lang_short": "DE",
+    "skip": "Zum Hauptinhalt springen",
+    "header_label": "Profil und Navigation",
+    "role": "Cloud Data Engineer & Computational Biologist",
+    "role_lang": "en",
+    "location": "Dresden · remote oder hybrid",
+    "status": "Offen für Data- und Cloud-Engineering-Rollen",
+    "portrait_alt": "Porträt von Dr. Chukwuebuka William Okafornta",
+    "menu": "Menü",
+    "nav_label": "Hauptseiten",
+    "lang_label": "Sprache",
+    "links_label": "Profile und Kontakt",
+    "email": "E-Mail",
+    "new_tab": " (öffnet in einem neuen Tab)",
+    "cv_button": "Lebenslauf als PDF",
+    "footer_updated": "Zuletzt aktualisiert im Dezember 2026",
+    "footer_privacy": "Diese Website setzt keine Cookies und nutzt keine Analyse- oder Drittanbieterdienste.",
+    "to_top": "Nach oben",
+    "pages": {
+      "index": {
+        "nav": "Start",
+        "title": "Dr. Chukwuebuka William Okafornta | Cloud Data Engineer & Computational Biologist",
+        "description": "Cloud Data Engineer und Computational Biologist (PhD, TU Dresden): Python-ETL-Pipelines und Docker-Werkzeuge für große biologische Bilddaten."
+      },
+      "experience": {
+        "nav": "Erfahrung",
+        "title": "Erfahrung und Ausbildung | Dr. Chukwuebuka William Okafornta",
+        "description": "Berufserfahrung, Ausbildung, Zertifikate und Sprachen: Promotion an der TU Dresden, Bilddaten-Pipelines, Biotechnologie und frühere Stationen."
+      },
+      "projects": {
+        "nav": "Projekte",
+        "title": "Projekte | Dr. Chukwuebuka William Okafornta",
+        "description": "Open-Source-Werkzeuge für die Bildanalyse, eine Streamlit-Daten-App und diese auf AWS betriebene Website mit Infrastructure as Code und CI-Tests."
+      },
+      "cell-to-cloud": {
+        "nav": "Von der Zelle in die Cloud",
+        "title": "Von der Zelle in die Cloud | Dr. Chukwuebuka William Okafornta",
+        "description": "Ein vorgeschlagenes AWS-Modell für die parallele Verarbeitung biologischer Bilddaten: Mikroskop, S3, Warteschlange, Worker, DynamoDB und ML."
+      },
+      "skills": {
+        "nav": "Kompetenzen",
+        "title": "Kompetenzen | Dr. Chukwuebuka William Okafornta",
+        "description": "Data Engineering, AWS-Cloud und DevOps, Programmierung und maschinelles Lernen, Computational Biology, Laborpraxis und Führungskompetenzen."
+      },
+      "publications": {
+        "nav": "Publikationen",
+        "title": "Publikationen | Dr. Chukwuebuka William Okafornta",
+        "description": "Begutachtete Fachartikel, darunter eine Erstautorschaft in Nature Communications dazu, wie Spindelstreckung und Chromosomentrennung mit der Zellgröße skalieren."
+      },
+      "cv": {
+        "nav": "Lebenslauf",
+        "title": "Lebenslauf | Dr. Chukwuebuka William Okafornta",
+        "description": "Vollständiger Lebenslauf von Dr. Chukwuebuka William Okafornta zum Drucken oder Speichern als PDF: Erfahrung, Ausbildung, Kompetenzen und Projekte."
+      }
+    },
+    "js": {
+      "locale": "de-DE",
+      "menu": "Menü",
+      "close": "Schließen",
+      "copied": "E-Mail-Adresse kopiert",
+      "skillsAll": "Alle {n} Kompetenzbereiche",
+      "skillsSome": "{shown} von {n} Kompetenzbereichen",
+      "pubsAll": "Alle {n} begutachteten Fachartikel",
+      "pubsSome": "{shown} von {n} Fachartikeln",
+      "cellFull": "Zelle in voller Größe.",
+      "cellPct": "Zelle bei {v} % der vollen Größe.",
+      "cellValue": "{v} % der vollen Größe",
+      "flow": {
+        "zones": {"lab": "LABOR", "cloud": "AWS-CLOUD · EU (FRANKFURT)", "vpc": "PRIVATES VPC"},
+        "nodes": {
+          "mic": ["1 · Aufnahme", "Mikroskop"],
+          "zarr": ["2 · Umwandeln", "OME-Zarr"],
+          "s3": ["3 · Hochladen", "Amazon S3"],
+          "lambda": ["4 · Prüfen", "AWS Lambda"],
+          "sqs": ["Warteschlange", "Amazon SQS"],
+          "cluster": ["5 · Verarbeiten", "Docker · AWS Batch"],
+          "table": ["6 · Extrahieren", "Merkmalstabelle"],
+          "db": ["7 · Speichern", "DynamoDB"],
+          "dash": ["Dashboards", "QuickSight"],
+          "ml": ["ML-Modelle", "SageMaker"],
+          "auto": ["Automatisierung", "Alarme · SNS"],
+          "render": ["Rendering", "3D-Ansichten"]
+        },
+        "use": "8 · Daten nutzen",
+        "pause": "Animation anhalten",
+        "play": "Animation abspielen",
+        "worker1": "{n} Worker",
+        "workerN": "{n} Worker",
+        "phases": ["Prophase", "Metaphase", "Anaphase", "Telophase"],
+        "pass": "OK",
+        "flag": "Auffällig"
+      }
+    }
+  }
+}

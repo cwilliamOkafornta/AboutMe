@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="page-head">
+    <h1>Erfahrung und Ausbildung</h1>
+    <p class="lead">Sieben Jahre computergestützte Forschung an der TU Dresden, biotechnologische Forschung in Norwegen sowie frühere Tätigkeiten in Logistik und Lehre.</p>
+    <nav class="on-page" aria-label="Auf dieser Seite">
+      <a href="#roles">Berufserfahrung</a><a href="#earlier">Frühere Tätigkeiten</a><a href="#education">Ausbildung</a><a href="#certifications">Zertifikate</a><a href="#languages">Sprachen</a><a href="#outreach">Über das Labor hinaus</a>
+    </nav>
+  </div>
+
+  <!-- Berufserfahrung -->
+  <section id="roles" aria-labelledby="roles-h">
+    <div class="sec-head"><h2 id="roles-h">Berufserfahrung</h2><p class="sec-note js-hint">Wählen Sie „Alle Details anzeigen“, um eine Position vollständig aufzuklappen.</p></div>
+    {% include "de/_roles.html" %}
+  </section>
+
+  <!-- Frühere Tätigkeiten -->
+  <section id="earlier" aria-labelledby="earlier-h">
+    <div class="sec-head"><h2 id="earlier-h">Frühere Tätigkeiten</h2><p class="sec-note">Übertragbare Kompetenzen: Compliance, Verhandlung, Lehre.</p></div>
+    {% include "de/_earlier.html" %}
+  </section>
+
+  <!-- Ausbildung -->
+  <section id="education" aria-labelledby="edu-h">
+    <div class="sec-head"><h2 id="edu-h">Ausbildung</h2></div>
+    {% include "de/_education.html" %}
+  </section>
+
+  <!-- Zertifikate -->
+  <section id="certifications" aria-labelledby="cert-h">
+    <div class="sec-head"><h2 id="cert-h">Zertifikate und Weiterbildung</h2></div>
+    {% include "de/_certs.html" %}
+  </section>
+
+  <!-- Sprachen -->
+  <section id="languages" aria-labelledby="lang-h">
+    <div class="sec-head"><h2 id="lang-h">Sprachen</h2><p class="sec-note">Die Balken zeigen die sechs GER-Niveaus von A1 bis C2.</p></div>
+    {% include "de/_languages.html" %}
+  </section>
+
+  <!-- Engagement -->
+  <section id="outreach" aria-labelledby="outreach-h">
+    <div class="sec-head"><h2 id="outreach-h">Über das Labor hinaus</h2></div>
+    {% include "de/_outreach.html" %}
+  </section>
+{% endblock %}

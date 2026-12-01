@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="page-head">
+    <h1>Publications</h1>
+    <p class="lead">Peer-reviewed papers on cell division, imaging methods and research data management, with links to the published versions and preprints.</p>
+  </div>
+
+  <!-- Papers -->
+  <section id="papers" aria-labelledby="pub-h">
+    <div class="sec-head"><h2 id="pub-h">Peer-reviewed papers</h2>{{ m.ext("https://orcid.org/0000-0001-8094-1254", "Full record on ORCID", cls="sec-note") }}</div>
+    <div class="pub-tools">
+      <div class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <label for="pubSearch" class="sr-only">Search publications</label>
+        <input type="search" id="pubSearch" placeholder="Search by title, journal, author or year" autocomplete="off" spellcheck="false" maxlength="80">
+      </div>
+      <label class="check" for="firstOnly"><input type="checkbox" id="firstOnly"> First or co-first author only</label>
+    </div>
+    <p class="pub-count" id="pubCount" aria-live="polite">Showing all 5 peer-reviewed papers</p>
+    {% include "en/_publications.html" %}
+    <p class="empty" id="pubEmpty" hidden>No papers match that search. Try a broader term, such as “microscopy”, or clear the first-author filter.</p>
+  </section>
+{% endblock %}

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="page-head">
+    <h1>Projects</h1>
+    <p class="lead">Software I have built and released, from bioimage analysis tools to a cloud-hosted data app and the infrastructure behind this website.</p>
+  </div>
+
+  <!-- Software projects -->
+  <section id="software" aria-labelledby="software-h">
+    <div class="sec-head"><h2 id="software-h">Software projects</h2>{{ m.ext("https://github.com/cwilliamOkafornta?tab=repositories", "All repositories on GitHub", cls="sec-note") }}</div>
+    {% include "en/_projects.html" %}
+  </section>
+
+  <!-- Concept design -->
+  <section id="concept" aria-labelledby="concept-h">
+    <div class="sec-head"><h2 id="concept-h">Concept design</h2></div>
+    <article class="concept-card">
+      <h3>From cell to cloud</h3>
+      <p>A proposed AWS architecture for processing bioimage data in parallel without in-house servers: secure upload, a job queue, auto-scaling containers, an encrypted results database and outputs for dashboards, machine learning, automation and 3D rendering. An interactive animation shows how it responds to different workloads.</p>
+      <p><a class="btn" href="{{ href('cell-to-cloud') }}">See the design</a></p>
+    </article>
+  </section>
+{% endblock %}

@@ -1,7 +1,9 @@
 /*
  * Dr. Chukwuebuka William Okafornta: CV site behaviour.
  * Plain ES2015, no dependencies, no network access, no innerHTML.
- * Every feature is optional: the page is complete without JavaScript.
+ * Every feature is optional: each page is complete without JavaScript.
+ * Interface text comes from the page's <script type="application/json" id="ui-strings">
+ * block, so the same code serves the English and the German pages.
  */
 (function () {
   "use strict";
@@ -13,6 +15,7 @@
   function prefersReduced() { return !!(reduceMQ && reduceMQ.matches); }
   function byId(id) { return doc.getElementById(id); }
   function each(list, fn) { Array.prototype.forEach.call(list, fn); }
+  function toArray(list) { return Array.prototype.slice.call(list); }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   function r1(v) { return Math.round(v * 10) / 10; }
   function toInt(value, lo, hi, fallback) {
@@ -32,14 +35,44 @@
     return node;
   }
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
-  function onReducedMotion(fn) {
-    if (!reduceMQ) return;
-    var handler = function () { if (reduceMQ.matches) fn(); };
-    if (reduceMQ.addEventListener) reduceMQ.addEventListener("change", handler);
-    else if (reduceMQ.addListener) reduceMQ.addListener(handler);
+  function onMedia(mq, fn) {
+    if (!mq) return;
+    if (mq.addEventListener) mq.addEventListener("change", fn);
+    else if (mq.addListener) mq.addListener(fn);
   }
+  function onReducedMotion(fn) { onMedia(reduceMQ, function () { if (reduceMQ.matches) fn(); }); }
   function safe(fn) {
     try { fn(); } catch (err) { if (window.console) console.error(err); }
+  }
+  function now() { return window.performance ? performance.now() : Date.now(); }
+
+  /* ---------- Interface text (English defaults, overridden by the page) ---------- */
+  var T = {
+    locale: "en-GB", menu: "Menu", close: "Close", copied: "Email address copied",
+    skillsAll: "Showing all {n} skill groups", skillsSome: "Showing {shown} of {n} skill groups",
+    pubsAll: "Showing all {n} peer-reviewed papers", pubsSome: "Showing {shown} of {n} papers",
+    cellFull: "Cell at full size.", cellPct: "Cell at {v}% of full size.", cellValue: "{v}% of full size",
+    flow: null
+  };
+  (function loadStrings() {
+    var el = byId("ui-strings");
+    if (!el) return;
+    try {
+      var data = JSON.parse(el.textContent);
+      if (data && typeof data === "object") {
+        for (var k in data) if (Object.prototype.hasOwnProperty.call(data, k)) T[k] = data[k];
+      }
+    } catch (err) { /* keep the English defaults */ }
+  })();
+  function fmt(template, values) {
+    return String(template).replace(/\{(\w+)\}/g, function (all, key) {
+      return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : all;
+    });
+  }
+  function num(value, digits) {
+    try {
+      return value.toLocaleString(T.locale, { minimumFractionDigits: digits || 0, maximumFractionDigits: digits || 0 });
+    } catch (err) { return value.toFixed(digits || 0); }
   }
 
   /* ---------- Toast ---------- */
@@ -68,6 +101,9 @@
     }
     measure();
     window.addEventListener("resize", measure);
+    // The bar's height changes when the web fonts arrive and when its text wraps differently.
+    if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(measure);
+    if ("ResizeObserver" in window) new ResizeObserver(measure).observe(side);
   }
 
   /* ---------- Mobile menu ---------- */
@@ -81,14 +117,10 @@
     function setOpen(open, returnFocus) {
       nav.classList.toggle("open", open);
       btn.setAttribute("aria-expanded", String(open));
-      btn.textContent = open ? "Close" : "Menu";
+      btn.textContent = open ? T.close : T.menu;
       if (!open && returnFocus) btn.focus();
     }
     btn.addEventListener("click", function () { setOpen(!nav.classList.contains("open"), false); });
-    nav.addEventListener("click", function (e) {
-      var link = e.target.closest ? e.target.closest("a") : null;
-      if (link && nav.classList.contains("open")) setOpen(false, false);
-    });
     doc.addEventListener("keydown", function (e) {
       if ((e.key === "Escape" || e.key === "Esc") && nav.classList.contains("open")) setOpen(false, true);
     });
@@ -101,55 +133,38 @@
         if (nav.classList.contains("open") && e.relatedTarget && !header.contains(e.relatedTarget)) setOpen(false, false);
       });
     }
-    if (mq) {
-      var onChange = function () { if (!mq.matches) setOpen(false, false); };
-      if (mq.addEventListener) mq.addEventListener("change", onChange);
-      else if (mq.addListener) mq.addListener(onChange);
-    }
+    onMedia(mq, function () { if (!mq.matches) setOpen(false, false); });
   }
 
-  /* ---------- Scrollspy and back-to-top ---------- */
-  function initScrollSpy() {
-    var nav = byId("site-nav");
+  /* ---------- Back to top ---------- */
+  function initToTop() {
     var toTop = byId("toTop");
-    if (!nav) return;
-    var links = Array.prototype.slice.call(nav.querySelectorAll('a[href^="#"]'));
-    var targets = links.map(function (a) { return byId(a.getAttribute("href").slice(1)); });
-    var current = -1;
+    if (!toTop) return;
     var ticking = false;
-
+    // The floating button must never hide the element that has keyboard focus (WCAG 2.4.11).
+    function coversFocus() {
+      var el = doc.activeElement;
+      // Only real controls count; large programmatic focus targets such as <main tabindex="-1"> do not.
+      if (!el || el === toTop || el === doc.body || el === doc.documentElement || el.tabIndex < 0) return false;
+      var r = el.getBoundingClientRect(), b = toTop.getBoundingClientRect();
+      return r.right > b.left && r.left < b.right && r.bottom > b.top && r.top < b.bottom;
+    }
     function update() {
       ticking = false;
-      var marker = window.innerHeight * 0.3;
-      var idx = 0;
-      for (var i = 0; i < targets.length; i++) {
-        if (targets[i] && targets[i].getBoundingClientRect().top <= marker) idx = i;
-      }
-      var scroller = doc.scrollingElement || doc.documentElement;
-      if (window.innerHeight + window.pageYOffset >= scroller.scrollHeight - 4) idx = targets.length - 1;
-      if (idx !== current) {
-        current = idx;
-        links.forEach(function (a, n) {
-          if (n === idx) a.setAttribute("aria-current", "location");
-          else a.removeAttribute("aria-current");
-        });
-      }
-      if (toTop) toTop.classList.toggle("show", window.pageYOffset > 600);
+      toTop.classList.toggle("show", window.pageYOffset > 600);
+      toTop.classList.toggle("covering", coversFocus());
     }
     function request() {
       if (!ticking) { ticking = true; window.requestAnimationFrame(update); }
     }
     window.addEventListener("scroll", request, { passive: true });
-    window.addEventListener("resize", request);
+    doc.addEventListener("focusin", update);
     update();
-
-    if (toTop) {
-      toTop.addEventListener("click", function () {
-        window.scrollTo({ top: 0, behavior: prefersReduced() ? "auto" : "smooth" });
-        var main = byId("content");
-        if (main) main.focus({ preventScroll: true });
-      });
-    }
+    toTop.addEventListener("click", function () {
+      window.scrollTo({ top: 0, behavior: prefersReduced() ? "auto" : "smooth" });
+      var main = byId("content");
+      if (main) main.focus({ preventScroll: true });
+    });
   }
 
   /* ---------- Expandable roles ---------- */
@@ -158,7 +173,7 @@
       var item = btn.closest(".t-item");
       if (!item) return;
       var more = btn.getAttribute("data-more") || btn.textContent;
-      var less = btn.getAttribute("data-less") || "Show fewer details";
+      var less = btn.getAttribute("data-less") || more;
       btn.addEventListener("click", function () {
         var open = !item.classList.contains("open");
         item.classList.toggle("open", open);
@@ -186,8 +201,8 @@
         });
         if (count) {
           count.textContent = shown === skills.length
-            ? "Showing all " + skills.length + " skill groups"
-            : "Showing " + shown + " of " + skills.length + " skill groups";
+            ? fmt(T.skillsAll, { n: skills.length })
+            : fmt(T.skillsSome, { shown: shown, n: skills.length });
         }
       });
     });
@@ -204,7 +219,7 @@
     var firstOnly = byId("firstOnly");
     var count = byId("pubCount");
     var empty = byId("pubEmpty");
-    var pubs = Array.prototype.slice.call(doc.querySelectorAll(".pub"));
+    var pubs = toArray(doc.querySelectorAll(".pub"));
     if (!search || !firstOnly || !pubs.length) return;
     // Search only bibliographic text, never link labels such as "doi" or "preprint".
     var index = pubs.map(function (p) {
@@ -225,8 +240,8 @@
       });
       if (count) {
         count.textContent = shown === pubs.length
-          ? "Showing all " + pubs.length + " peer-reviewed papers"
-          : "Showing " + shown + " of " + pubs.length + " papers";
+          ? fmt(T.pubsAll, { n: pubs.length })
+          : fmt(T.pubsSome, { shown: shown, n: pubs.length });
       }
       if (empty) empty.hidden = shown !== 0;
     }
@@ -244,7 +259,7 @@
         if (!email) return;
         if (navigator.clipboard && window.isSecureContext) {
           navigator.clipboard.writeText(email).then(
-            function () { say("Email address copied"); },
+            function () { say(T.copied); },
             function () { say(email); }
           );
         } else {
@@ -258,7 +273,7 @@
     if (year) year.textContent = String(new Date().getFullYear());
   }
 
-  /* ---------- Hero: dividing-cell illustration ---------- */
+  /* ---------- Home: dividing-cell illustration ---------- */
   function initSpindle() {
     var svg = byId("spindle");
     var slider = byId("cellSize");
@@ -341,13 +356,14 @@
       raf = window.requestAnimationFrame(step);
     }
 
-    slider.addEventListener("input", function () {
+    function showSize() {
       var v = toInt(slider.value, 55, 100, 100);
       size = v / 100;
-      out.textContent = v === 100 ? "Cell at full size." : "Cell at " + v + "% of full size.";
-      slider.setAttribute("aria-valuetext", v + "% of full size");
-      draw();
-    });
+      out.textContent = v === 100 ? T.cellFull : fmt(T.cellPct, { v: v });
+      slider.setAttribute("aria-valuetext", fmt(T.cellValue, { v: v }));
+    }
+    slider.addEventListener("input", function () { showSize(); draw(); });
+    showSize();
     replay.addEventListener("click", play);
     onReducedMotion(function () { clearTimeout(timer); window.cancelAnimationFrame(raf); phase = 1; draw(); });
 
@@ -355,43 +371,71 @@
     else { draw(); timer = setTimeout(play, 500); }
   }
 
-  /* ---------- Cell-to-cloud pipeline ---------- */
+  /* ---------- Cell to cloud: a proposed AWS pipeline, simulated ---------- */
   function initFlow() {
     var svg = byId("flow");
     var toggle = byId("flowToggle");
-    var workersInput = byId("workers");
-    var workersOut = byId("workersOut");
-    var queueOut = byId("queueOut");
-    var doneOut = byId("doneOut");
-    if (!svg || !toggle || !workersInput) return;
-    var steps = Array.prototype.slice.call(doc.querySelectorAll("#flowSteps li"));
+    var slider = byId("workers");
+    var autoBox = byId("autoScale");
+    if (!svg || !toggle || !slider || !autoBox || !T.flow) return;
+    var F = T.flow;
+    var out = {
+      workers: byId("workersOut"), queue: byId("queueOut"), done: byId("doneOut"),
+      stored: byId("storedOut"), pred: byId("predOut"), alert: byId("alertOut")
+    };
+    var tbody = byId("featureRows");
+    var workloadBtns = toArray(doc.querySelectorAll("[data-workload]"));
+    var steps = toArray(doc.querySelectorAll("#flowSteps li"));
     var host = svg.parentNode;
 
-    // QUEUE_CAP packets wait in front of the workers; any further backlog stays in S3 (up to HOLD_CAP new arrivals).
-    var MAX_PACKETS = 40, SPAWN_MS = 420, DWELL_MS = 1600, QUEUE_CAP = 7, HOLD_CAP = 6, GAP = 8, WIDE_MIN = 720;
+    var MAXW = 8;              // worker slots (instances) the cluster may run
+    var WIDE_MIN = 840;        // the wide layout needs this much room to keep its text readable
+    var SPLIT_MIN = 600;       // below WIDE_MIN but at least this wide: vertical diagram beside the controls
+    var DWELL_MS = 1700;       // processing time per image
+    var TABLE_ROWS = 5;
+    var MAX_PACKETS = 110;     // drawn packets; beyond this, work is still counted but not drawn
+    var BURST = 48, BURST_GAP = 110, BURST_PAUSE = 7000;
+    var STEP_OF = { mic: 1, zarr: 2, s3: 3, lambda: 4, sqs: 4, cluster: 5, table: 6, db: 7, dash: 8, ml: 8, auto: 8, render: 8 };
+    var CONSUMERS = ["dash", "ml", "auto", "render"];
     var SHAPES = {
       sample: { w: 9, h: 9, rx: 4.5, cls: "pk-sample" },
       pixel: { w: 8, h: 8, rx: 1.5, cls: "pk-pixel" },
-      feature: { w: 13, h: 6, rx: 2, cls: "pk-feature" }
+      row: { w: 14, h: 6, rx: 2, cls: "pk-row" },
+      dash: { w: 8, h: 8, rx: 4, cls: "pk-dash" },
+      ml: { w: 9, h: 9, rx: 2, cls: "pk-ml" },
+      auto: { w: 9, h: 9, rx: 4.5, cls: "pk-alert" },
+      render: { w: 9, h: 9, rx: 1, cls: "pk-render" }
     };
-    var LABELS = [
-      ["1 · Acquire", "Microscope"],
-      ["2 · Digitise", "Pixel arrays"],
-      ["3 · Ingest", "Amazon S3"],
-      ["4 · Validate", "AWS Lambda · SQL"],
-      ["5 · Process", "Docker on EC2"],
-      ["6 · Analyse", "Tables · dashboards"]
-    ];
+    // C. elegans cells with their size relative to the one-cell embryo: smaller cells, shorter spindles.
+    var CELLS = [["P0", 1], ["AB", 0.8], ["P1", 0.62], ["ABa", 0.62], ["ABp", 0.6], ["EMS", 0.5], ["P2", 0.4],
+      ["ABal", 0.48], ["ABar", 0.48], ["MS", 0.38], ["E", 0.36], ["C", 0.3]];
+
+    // Seeded random numbers: every visit shows the same believable run.
+    var seed = 20260601;
+    function rand() {
+      seed = (seed + 0x6D2B79F5) | 0;
+      var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
 
     var mode = "", L = null;
-    var workers = toInt(workersInput.value, 1, 6, 3);
-    var packets = [], queue = [], held = [], laneBusy = [], pool = [];
-    var processed = 0, spawnClock = SPAWN_MS, pingUntil = 0;
+    var simT = 0;
+    var packets = [], pool = [];
+    var slots = [];
+    for (var s0 = 0; s0 < MAXW; s0++) slots.push({ state: "off", readyAt: 0, idleSince: 0, drain: false });
+    var queue = 0, processed = 0, stored = 0, predictions = 0, alerts = 0, model = 0, imageNo = 0;
+    var phaseCounts = [0, 0, 0, 0];
+    var pings = {};
+    var workload = "daily", autoScale = autoBox.checked, target = toInt(slider.value, 1, MAXW, 3);
+    var arrivalClock = 0, nextArrival = 600, burstLeft = 0, nextBurstAt = 0, runOpen = false, scaleClock = 0;
     var playing = !prefersReduced(), visible = true, raf = 0, last = 0;
     var gStatic = svgEl("g", null, svg);
     var gPackets = svgEl("g", null, svg);
-    var nodes = [], boxes = [];
+    var nodeGroups = [], slotRects = [], sqsFill = null, dashBars = [];
+    var shown = {};
 
+    /* --- geometry --- */
     function buildPath(points) {
       var cum = [0];
       for (var i = 1; i < points.length; i++) {
@@ -410,276 +454,493 @@
       }
       return p[p.length - 1];
     }
+    function P(x, y) { return { x: x, y: y }; }
 
-    function layoutFor(m, k) {
-      var o = { mode: m, k: k, lanes: [] };
-      var i, off;
+    function layoutFor(m) {
+      var o = { mode: m, n: {}, slots: [], consumers: {} };
+      var i, y;
       if (m === "wide") {
-        o.w = 880; o.h = 300; o.speed = 95;
-        o.nodes = [{ x: 72, y: 136 }, { x: 182, y: 136 }, { x: 330, y: 136 }, { x: 452, y: 136 }, { x: 620, y: 136 }, { x: 792, y: 136 }];
+        var Y = 152;
+        o.w = 1074; o.h = 330; o.speed = 105; o.size = 48; o.csize = 40;
         o.zones = [
-          { cls: "zone", x: 12, y: 16, w: 228, h: 268, label: "LAB", lx: 28, ly: 38 },
-          { cls: "zone zone-cloud", x: 256, y: 16, w: 612, h: 268, label: "AWS CLOUD", lx: 272, ly: 38 },
-          { cls: "zone-vpc", x: 538, y: 42, w: 164, h: 178, label: "PRIVATE VPC", lx: 550, ly: 58, lav: true }
+          { cls: "zone", x: 10, y: 14, w: 196, h: 306, label: F.zones.lab, lx: 26, ly: 36 },
+          { cls: "zone zone-cloud", x: 220, y: 14, w: 844, h: 306, label: F.zones.cloud, lx: 236, ly: 36 },
+          { cls: "zone-vpc", x: 514, y: 48, w: 140, h: 212, label: F.zones.vpc, lx: 526, ly: 66, lav: true }
         ];
-        o.cluster = { x: 586, y: 62, w: 68, h: 148 };
-        o.fork = { x: 562, y: 136 }; o.join = { x: 678, y: 136 };
-        var sp = k > 1 ? Math.min(28, 120 / (k - 1)) : 0;
-        for (i = 0; i < k; i++) {
-          off = (i - (k - 1) / 2) * sp;
-          o.lanes.push({ inP: { x: 598, y: 136 + off }, mid: { x: 620, y: 136 + off }, outP: { x: 642, y: 136 + off }, box: { x: 598, y: 128 + off, w: 44, h: 16 } });
+        // Labels sit below or above their node, alternating, so neighbours never collide.
+        var below = function (x) { return { x: x, y1: Y + 48, y2: Y + 66, anchor: "middle" }; };
+        var above = function (x) { return { x: x, y1: Y - 50, y2: Y - 32, anchor: "middle" }; };
+        o.n.mic = { x: 62, y: Y, lab: below(62) };
+        o.n.zarr = { x: 150, y: Y, lab: above(150) };
+        o.n.s3 = { x: 284, y: Y, lab: below(284) };
+        o.n.lambda = { x: 370, y: Y, lab: above(370) };
+        o.n.sqs = { x: 456, y: Y, lab: below(456) };
+        o.n.cluster = { x: 580, y: Y, box: { x: 534, y: 74, w: 92, h: 156 }, lab: { x: 584, y1: 284, y2: 302, anchor: "middle" } };
+        o.n.table = { x: 718, y: Y, lab: below(718) };
+        o.n.db = { x: 806, y: Y, lab: above(806) };
+        o.fork = P(524, Y); o.join = P(644, Y);
+        for (i = 0; i < MAXW; i++) {
+          y = Y - 63 + i * 18;
+          o.slots.push({ inP: P(548, y), mid: P(580, y), outP: P(612, y), box: { x: 548, y: y - 7, w: 64, h: 14 } });
         }
-        o.label = function (n) { return { x: n.x, y1: 246, y2: 265, anchor: "middle" }; };
+        o.useLabel = { x: 882, y: 42, anchor: "start" };
+        [74, 128, 182, 236].forEach(function (cy, k) {
+          o.consumers[CONSUMERS[k]] = { x: 902, y: cy, lab: { x: 930, y1: cy - 3, y2: cy + 15, anchor: "start" } };
+        });
+        o.consumerPath = function (c) { return buildPath([P(806, Y), P(850, Y), P(872, c.y), P(902, c.y)]); };
+        o.fan = function (c) { return [P(832, Y), P(850, Y), P(872, c.y), P(882, c.y)]; };
       } else {
-        o.w = 380; o.h = 620; o.speed = 80;
-        o.nodes = [{ x: 60, y: 70 }, { x: 60, y: 140 }, { x: 60, y: 252 }, { x: 60, y: 318 }, { x: 60, y: 450 }, { x: 60, y: 566 }];
+        var X = 80;
+        o.w = 340; o.h = 872; o.speed = 95; o.size = 44; o.csize = 40;
         o.zones = [
-          { cls: "zone", x: 10, y: 10, w: 360, h: 168, label: "LAB", lx: 120, ly: 32 },
-          { cls: "zone zone-cloud", x: 10, y: 192, w: 360, h: 418, label: "AWS CLOUD", lx: 120, ly: 214 },
-          { cls: "zone-vpc", x: 16, y: 392, w: 348, h: 120, label: "PRIVATE VPC", lx: 352, ly: 408, lav: true, anchor: "end" }
+          { cls: "zone", x: 8, y: 8, w: 324, h: 148, label: F.zones.lab, lx: 322, ly: 28, anchor: "end" },
+          { cls: "zone zone-cloud", x: 8, y: 166, w: 324, h: 698, label: F.zones.cloud, lx: 322, ly: 186, anchor: "end" },
+          { cls: "zone-vpc", x: 12, y: 380, w: 316, h: 104, label: F.zones.vpc, lx: 320, ly: 398, lav: true, anchor: "end" }
         ];
-        o.cluster = { x: 16, y: 420, w: 88, h: 60 };
-        o.fork = { x: 60, y: 408 }; o.join = { x: 60, y: 496 };
-        var spv = k > 1 ? Math.min(16, 70 / (k - 1)) : 0;
-        for (i = 0; i < k; i++) {
-          off = (i - (k - 1) / 2) * spv;
-          o.lanes.push({ inP: { x: 60 + off, y: 432 }, mid: { x: 60 + off, y: 450 }, outP: { x: 60 + off, y: 468 }, box: { x: 54 + off, y: 432, w: 12, h: 36 } });
+        var side = function (yy) { return { x: 124, y1: yy - 3, y2: yy + 15, anchor: "start" }; };
+        o.n.mic = { x: X, y: 50, lab: side(50) };
+        o.n.zarr = { x: X, y: 116, lab: side(116) };
+        o.n.s3 = { x: X, y: 214, lab: side(214) };
+        o.n.lambda = { x: X, y: 278, lab: side(278) };
+        o.n.sqs = { x: X, y: 342, lab: side(342) };
+        o.n.cluster = { x: X, y: 430, box: { x: 14, y: 402, w: 132, h: 56 }, lab: { x: 160, y1: 427, y2: 445, anchor: "start" } };
+        o.n.table = { x: X, y: 520, lab: side(520) };
+        o.n.db = { x: X, y: 584, lab: side(584) };
+        o.fork = P(X, 392); o.join = P(X, 470);
+        for (i = 0; i < MAXW; i++) {
+          var sx = X + (i - 3.5) * 16;
+          o.slots.push({ inP: P(sx, 410), mid: P(sx, 430), outP: P(sx, 450), box: { x: sx - 5, y: 410, w: 10, h: 40 } });
         }
-        o.label = function (n) { return { x: 118, y1: n.y - 2, y2: n.y + 15, anchor: "start" }; };
+        o.useLabel = { x: 148, y: 636, anchor: "start" };
+        [662, 718, 774, 830].forEach(function (cy, k) {
+          o.consumers[CONSUMERS[k]] = { x: 112, y: cy, lab: { x: 148, y1: cy - 3, y2: cy + 15, anchor: "start" } };
+        });
+        o.consumerPath = function (c) { return buildPath([P(X, 584), P(X, c.y), P(112, c.y)]); };
+        o.fan = function (c) { return [P(X, 606), P(X, c.y), P(92, c.y)]; };
       }
-      var N = o.nodes;
-      o.pre = buildPath([N[0], N[1], N[2], N[3], o.fork]);
-      o.post = buildPath([o.join, N[5]]);
-      o.lanes.forEach(function (lane) {
-        var path = buildPath([o.fork, lane.inP, lane.mid, lane.outP, o.join]);
-        lane.path = path;
-        lane.dwellAt = path.cum[2];
+      var n = o.n;
+      o.ingest = buildPath([n.mic, n.zarr, n.s3, n.lambda, n.sqs]);
+      o.lanes = o.slots.map(function (sl) {
+        var path = buildPath([n.sqs, o.fork, sl.inP, sl.mid, sl.outP, o.join, n.table, n.db]);
+        path.dwellAt = path.cum[3];
+        return path;
       });
+      o.cpaths = {};
+      CONSUMERS.forEach(function (key) { o.cpaths[key] = o.consumerPath(o.consumers[key]); });
       return o;
     }
 
-    function drawNodeIcon(g, idx, n) {
-      var x = n.x, y = n.y;
-      if (idx === 0) {
-        svgEl("circle", { "class": "node-bg", cx: x, cy: y, r: 24 }, g);
-        svgEl("ellipse", { cx: x, cy: y, rx: 14, ry: 9.5, fill: "#F1EFFC", stroke: "#B9B1E6", "stroke-width": 1.5 }, g);
-        svgEl("line", { x1: x - 8, y1: y, x2: x + 8, y2: y, stroke: "#8FC1B5", "stroke-width": 1.5 }, g);
-        svgEl("circle", { cx: x - 8, cy: y, r: 2.2, fill: "#3A7365" }, g);
-        svgEl("circle", { cx: x + 8, cy: y, r: 2.2, fill: "#3A7365" }, g);
-        svgEl("rect", { x: x - 3.4, y: y - 3.5, width: 2.4, height: 7, rx: 1.2, fill: "#E9A9A1" }, g);
-        svgEl("rect", { x: x + 1, y: y - 3.5, width: 2.4, height: 7, rx: 1.2, fill: "#E9A9A1" }, g);
-      } else if (idx === 1) {
-        svgEl("rect", { "class": "node-bg", x: x - 24, y: y - 24, width: 48, height: 48, rx: 10 }, g);
+    /* --- drawing --- */
+    function iconGroup(g, x, y, size) {
+      return svgEl("g", { transform: "translate(" + x + " " + y + ") scale(" + r1(size / 48 * 100) / 100 + ")" }, g);
+    }
+    function square(g) { svgEl("rect", { "class": "node-bg", x: -24, y: -24, width: 48, height: 48, rx: 10 }, g); }
+    function drawIcon(g, key, x, y, size) {
+      var ig = iconGroup(g, x, y, size), r, c;
+      if (key === "mic") {
+        svgEl("circle", { "class": "node-bg", cx: 0, cy: 0, r: 24 }, ig);
+        svgEl("ellipse", { cx: 0, cy: 0, rx: 14, ry: 9.5, fill: "#F1EFFC", stroke: "#B9B1E6", "stroke-width": 1.5 }, ig);
+        svgEl("line", { x1: -8, y1: 0, x2: 8, y2: 0, stroke: "#8FC1B5", "stroke-width": 1.5 }, ig);
+        svgEl("circle", { cx: -8, cy: 0, r: 2.2, fill: "#3A7365" }, ig);
+        svgEl("circle", { cx: 8, cy: 0, r: 2.2, fill: "#3A7365" }, ig);
+        svgEl("rect", { x: -3.4, y: -3.5, width: 2.4, height: 7, rx: 1.2, fill: "#E9A9A1" }, ig);
+        svgEl("rect", { x: 1, y: -3.5, width: 2.4, height: 7, rx: 1.2, fill: "#E9A9A1" }, ig);
+      } else if (key === "zarr") {
+        square(ig);
         var shades = ["#F0EEFB", "#C7C1EB", "#B9B1E6", "#5B5296"];
         var grid = [[0, 1, 1, 0], [1, 2, 3, 1], [1, 3, 2, 1], [0, 1, 1, 0]];
-        for (var r = 0; r < 4; r++) {
-          for (var c = 0; c < 4; c++) {
-            svgEl("rect", { x: x - 17 + c * 9, y: y - 17 + r * 9, width: 7, height: 7, rx: 1, fill: shades[grid[r][c]], "fill-opacity": grid[r][c] === 3 ? 0.8 : 1 }, g);
+        for (r = 0; r < 4; r++) {
+          for (c = 0; c < 4; c++) {
+            svgEl("rect", { x: -17 + c * 9, y: -17 + r * 9, width: 7, height: 7, rx: 1, fill: shades[grid[r][c]], "fill-opacity": grid[r][c] === 3 ? 0.8 : 1 }, ig);
           }
         }
-      } else if (idx === 2) {
-        svgEl("rect", { "class": "node-bg", x: x - 24, y: y - 24, width: 48, height: 48, rx: 10 }, g);
-        svgEl("ellipse", { "class": "glyph", cx: x, cy: y - 9, rx: 13, ry: 4 }, g);
-        svgEl("path", { "class": "glyph", d: "M" + (x - 13) + " " + (y - 9) + " L" + (x - 10) + " " + (y + 12) + " Q" + x + " " + (y + 16) + " " + (x + 10) + " " + (y + 12) + " L" + (x + 13) + " " + (y - 9) }, g);
-        svgEl("text", { "class": "glyph-text", x: x, y: y + 7, "text-anchor": "middle" }, g).textContent = "S3";
-      } else if (idx === 3) {
-        svgEl("rect", { "class": "node-bg", x: x - 24, y: y - 24, width: 48, height: 48, rx: 10 }, g);
-        svgEl("path", { "class": "glyph", d: "M" + (x - 7) + " " + (y - 12) + " L" + (x + 8) + " " + (y + 11) + " M" + (x + 0.5) + " " + (y - 0.5) + " L" + (x - 8) + " " + (y + 11) }, g);
-      } else if (idx === 4) {
-        var cl = L.cluster;
-        svgEl("rect", { "class": "node-bg", x: cl.x, y: cl.y, width: cl.w, height: cl.h, rx: 10 }, g);
-      } else {
-        svgEl("rect", { "class": "node-bg", x: x - 26, y: y - 24, width: 52, height: 48, rx: 10 }, g);
-        svgEl("path", { "class": "glyph", d: "M" + (x - 16) + " " + (y - 14) + " V" + (y + 13) + " H" + (x + 17) }, g);
-        [10, 17, 12, 21].forEach(function (h, b) {
-          svgEl("rect", { x: x - 11 + b * 7, y: y + 11 - h, width: 5, height: h, rx: 1, fill: b % 2 ? "#3A7365" : "#8FC1B5" }, g);
+      } else if (key === "s3") {
+        square(ig);
+        svgEl("ellipse", { "class": "glyph", cx: 0, cy: -9, rx: 13, ry: 4 }, ig);
+        svgEl("path", { "class": "glyph", d: "M-13 -9 L-10 12 Q0 16 10 12 L13 -9" }, ig);
+        svgEl("text", { "class": "glyph-text", x: 0, y: 7, "text-anchor": "middle" }, ig).textContent = "S3";
+      } else if (key === "lambda") {
+        square(ig);
+        svgEl("path", { "class": "glyph", d: "M-7 -12 L8 11 M0.5 -0.5 L-8 11" }, ig);
+      } else if (key === "sqs") {
+        square(ig);
+        [-11, -3, 5].forEach(function (yy) { svgEl("rect", { "class": "glyph", x: -15, y: yy, width: 18, height: 6, rx: 2 }, ig); });
+        svgEl("rect", { "class": "meter", x: 8, y: -15, width: 7, height: 30, rx: 2 }, ig);
+        sqsFill = svgEl("rect", { "class": "meter-fill", x: 8, y: 15, width: 7, height: 0, rx: 2 }, ig);
+      } else if (key === "table") {
+        svgEl("rect", { "class": "node-bg", x: -26, y: -22, width: 52, height: 44, rx: 9 }, ig);
+        svgEl("rect", { x: -17, y: -13, width: 34, height: 7, rx: 1.5, fill: "#8FC1B5" }, ig);
+        [-3, 4, 11].forEach(function (yy) { svgEl("line", { "class": "grid-line", x1: -17, y1: yy, x2: 17, y2: yy }, ig); });
+        [-6, 5].forEach(function (xx) { svgEl("line", { "class": "grid-line", x1: xx, y1: -6, x2: xx, y2: 14 }, ig); });
+      } else if (key === "db") {
+        square(ig);
+        svgEl("ellipse", { "class": "glyph", cx: -2, cy: -11, rx: 12, ry: 4 }, ig);
+        svgEl("path", { "class": "glyph", d: "M-14 -11 V11 Q-2 17 10 11 V-11 M-14 0 Q-2 6 10 0" }, ig);
+        svgEl("rect", { "class": "lock", x: 6, y: 5, width: 11, height: 9, rx: 2 }, ig);
+        svgEl("path", { "class": "lock-shackle", d: "M8.5 5 V2.5 a3 3 0 0 1 6 0 V5" }, ig);
+      } else if (key === "dash") {
+        square(ig);
+        svgEl("path", { "class": "glyph", d: "M-15 -14 V13 H16" }, ig);
+        dashBars = [0, 1, 2, 3].map(function (b) {
+          return svgEl("rect", { x: -10 + b * 7, y: 11, width: 5, height: 0, rx: 1, fill: b % 2 ? "#3A7365" : "#8FC1B5" }, ig);
         });
+      } else if (key === "ml") {
+        square(ig);
+        var left = [-11, 0, 11], right = [-6, 6];
+        left.forEach(function (a) { right.forEach(function (b) { svgEl("line", { "class": "net", x1: -10, y1: a, x2: 10, y2: b }, ig); }); });
+        left.forEach(function (a) { svgEl("circle", { "class": "net-node", cx: -10, cy: a, r: 3.2 }, ig); });
+        right.forEach(function (b) { svgEl("circle", { "class": "net-node lav", cx: 10, cy: b, r: 3.6 }, ig); });
+      } else if (key === "auto") {
+        square(ig);
+        svgEl("path", { "class": "glyph", d: "M-10 8 H10 L7 4 V-3 a7 7 0 0 0 -14 0 V4 Z M-3 11.5 a3 3 0 0 0 6 0" }, ig);
+      } else if (key === "render") {
+        square(ig);
+        svgEl("path", { "class": "glyph", d: "M0 -14 L13 -7 V8 L0 15 L-13 8 V-7 Z M0 -14 V1 M-13 -7 L0 1 L13 -7" }, ig);
+        svgEl("path", { "class": "cube-face", d: "M0 1 L13 -7 V8 L0 15 Z" }, ig);
       }
+    }
+
+    function label(g, lab, texts) {
+      svgEl("text", { "class": "label", x: lab.x, y: lab.y1, "text-anchor": lab.anchor }, g).textContent = texts[0];
+      svgEl("text", { "class": "sublabel", x: lab.x, y: lab.y2, "text-anchor": lab.anchor }, g).textContent = texts[1];
+    }
+    function nodeGroup(key) {
+      var g = svgEl("g", { "class": "node", "data-step": STEP_OF[key], "data-key": key }, gStatic);
+      g.addEventListener("pointerenter", function () { highlight(STEP_OF[key], true); });
+      g.addEventListener("pointerleave", function () { highlight(STEP_OF[key], false); });
+      nodeGroups.push(g);
+      return g;
+    }
+    function wire(pts, cls) {
+      svgEl("polyline", { "class": cls || "wire", points: pts.map(function (p) { return r1(p.x) + "," + r1(p.y); }).join(" ") }, gStatic);
     }
 
     function drawStatic() {
       clear(gStatic);
-      nodes = []; boxes = [];
+      nodeGroups = []; slotRects = []; dashBars = []; sqsFill = null;
       L.zones.forEach(function (z) {
         svgEl("rect", { "class": z.cls, x: z.x, y: z.y, width: z.w, height: z.h, rx: 16 }, gStatic);
         svgEl("text", { "class": "zone-label" + (z.lav ? " lav" : ""), x: z.lx, y: z.ly, "text-anchor": z.anchor || "start" }, gStatic).textContent = z.label;
       });
-      var wire = function (pts) {
-        svgEl("polyline", { "class": "wire", points: pts.map(function (p) { return r1(p.x) + "," + r1(p.y); }).join(" ") }, gStatic);
-      };
-      wire(L.pre.pts);
-      L.lanes.forEach(function (lane) { wire(lane.path.pts); });
-      wire(L.post.pts);
+      wire(L.ingest.pts);
+      L.lanes.forEach(function (lane) { wire(lane.pts.slice(1, 6)); });
+      wire([L.n.sqs, L.fork]);
+      wire([L.join, L.n.table, L.n.db]);
+      CONSUMERS.forEach(function (key) { wire(L.fan(L.consumers[key])); });
 
-      L.nodes.forEach(function (n, idx) {
-        var g = svgEl("g", { "class": "node", "data-step": idx + 1 }, gStatic);
-        drawNodeIcon(g, idx, n);
-        if (idx === 4) {
-          L.lanes.forEach(function (lane) {
-            var b = lane.box;
-            boxes.push(svgEl("rect", { "class": "box", x: r1(b.x), y: r1(b.y), width: b.w, height: b.h, rx: 3 }, g));
-            if (L.mode === "wide") {
-              svgEl("line", { "class": "slat", x1: r1(b.x + 6), y1: r1(b.y + 5), x2: r1(b.x + 12), y2: r1(b.y + 5) }, g);
-              svgEl("line", { "class": "slat", x1: r1(b.x + b.w - 12), y1: r1(b.y + 11), x2: r1(b.x + b.w - 6), y2: r1(b.y + 11) }, g);
-            }
-          });
-        }
-        var lp = L.label(n, idx);
-        svgEl("text", { "class": "label", x: lp.x, y: lp.y1, "text-anchor": lp.anchor }, g).textContent = LABELS[idx][0];
-        svgEl("text", { "class": "sublabel", x: lp.x, y: lp.y2, "text-anchor": lp.anchor }, g).textContent = LABELS[idx][1];
-        g.addEventListener("pointerenter", function () { highlight(idx, true); });
-        g.addEventListener("pointerleave", function () { highlight(idx, false); });
-        nodes.push(g);
+      ["mic", "zarr", "s3", "lambda", "sqs", "table", "db"].forEach(function (key) {
+        var n = L.n[key], g = nodeGroup(key);
+        drawIcon(g, key, n.x, n.y, L.size);
+        label(g, n.lab, F.nodes[key]);
       });
+      var cl = L.n.cluster, gc = nodeGroup("cluster");
+      svgEl("rect", { "class": "node-bg", x: cl.box.x, y: cl.box.y, width: cl.box.w, height: cl.box.h, rx: 10 }, gc);
+      L.slots.forEach(function (sl) {
+        var b = sl.box;
+        slotRects.push(svgEl("rect", { "class": "box", x: r1(b.x), y: r1(b.y), width: b.w, height: b.h, rx: 3 }, gc));
+      });
+      label(gc, cl.lab, F.nodes.cluster);
+      svgEl("text", { "class": "zone-label use", x: L.useLabel.x, y: L.useLabel.y, "text-anchor": L.useLabel.anchor }, gStatic).textContent = F.use;
+      CONSUMERS.forEach(function (key) {
+        var c = L.consumers[key], g = nodeGroup(key);
+        drawIcon(g, key, c.x, c.y, L.csize);
+        label(g, c.lab, F.nodes[key]);
+      });
+      updateDash();
+      shown = {};
     }
 
-    function highlight(idx, on) {
-      if (nodes[idx]) nodes[idx].classList.toggle("is-active", on);
-      if (steps[idx]) steps[idx].classList.toggle("is-active", on);
+    function highlight(step, on) {
+      nodeGroups.forEach(function (g) { if (+g.getAttribute("data-step") === step) g.classList.toggle("is-active", on); });
+      if (steps[step - 1]) steps[step - 1].classList.toggle("is-active", on);
     }
-    steps.forEach(function (li, idx) {
-      li.addEventListener("pointerenter", function () { highlight(idx, true); });
-      li.addEventListener("pointerleave", function () { highlight(idx, false); });
+    steps.forEach(function (li) {
+      var step = toInt(li.getAttribute("data-step"), 1, 8, 1);
+      li.addEventListener("pointerenter", function () { highlight(step, true); });
+      li.addEventListener("pointerleave", function () { highlight(step, false); });
     });
 
-    function recomputeLaneBusy() {
-      laneBusy = [];
-      for (var i = 0; i < workers; i++) laneBusy.push(false);
-      packets.forEach(function (p) {
-        if (p.stage === "lane" && !p.processed && p.lane < workers) laneBusy[p.lane] = true;
-      });
-    }
-    function freeLane() {
-      for (var i = 0; i < laneBusy.length; i++) if (!laneBusy[i]) return i;
-      return -1;
-    }
-    function assign(p, lane) {
-      p.stage = "lane";
-      p.lane = lane;
-      p.path = L.lanes[lane].path;
-      p.dwellAt = L.lanes[lane].dwellAt;
-      p.d = 0; p.dwell = 0; p.processed = false;
-      laneBusy[lane] = true;
-    }
-    function spawn() {
+    /* --- simulation --- */
+    function ping(key, ms) { pings[key] = simT + (ms || 260); }
+    function launch(type, path, extra) {
+      if (type !== "job" && packets.length >= MAX_PACKETS) return null;
       var el = pool.pop() || svgEl("rect", null, gPackets);
       el.removeAttribute("visibility");
-      packets.push({ stage: "pre", d: 0, lane: -1, path: null, dwell: 0, dwellAt: 0, processed: false, kind: "", el: el });
+      var p = { type: type, path: path, d: 0, dwell: 0, processed: false, kind: "", el: el, slot: -1, key: "", train: false, done: false };
+      if (extra) for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) p[k] = extra[k];
+      packets.push(p);
+      return p;
     }
     function retire(p) {
       p.el.setAttribute("visibility", "hidden");
       pool.push(p.el);
     }
+    function pathFor(p) {
+      if (p.type === "ingest") return L.ingest;
+      if (p.type === "job") return L.lanes[p.slot];
+      return L.cpaths[p.key];
+    }
+    function newImage() {
+      if (!launch("ingest", L.ingest)) { queue++; }
+    }
+    // Running workers. Draining ones (finishing a last image before shutdown) are still
+    // running, but no longer count towards the capacity the scaler aims for.
+    function activeCount(includeDraining) {
+      var n = 0;
+      slots.forEach(function (s) { if (s.state !== "off" && (includeDraining || !s.drain)) n++; });
+      return n;
+    }
 
-    function step(dt) {
-      var v = L.speed, ms = dt * 1000, i, p;
-      spawnClock += ms;
-      if (spawnClock >= SPAWN_MS) {
-        if (packets.length < MAX_PACKETS && held.length < HOLD_CAP) { spawn(); spawnClock -= SPAWN_MS; }
-        else spawnClock = SPAWN_MS;
-      }
-      // Backpressure: S3 releases data only while the queue in front of the workers has room.
-      var gate = L.pre.cum[2], transit = 0, nearGate = false;
-      packets.forEach(function (pk) {
-        if (pk.stage === "pre" && pk.d > gate) {
-          transit++;
-          if (pk.d < gate + 2 * GAP) nearGate = true;
+    function arrivals(ms) {
+      arrivalClock += ms;
+      if (workload === "daily") {
+        if (arrivalClock >= nextArrival) {
+          arrivalClock = 0;
+          nextArrival = 1100 + rand() * 900;
+          newImage();
         }
-      });
-      if (held.length && !nearGate && queue.length + transit < QUEUE_CAP) {
-        p = held.shift();
-        p.stage = "pre";
-        p.d = gate + 0.01;
-        transit++;
-      }
-      // Queue: slide forward and hand the head to a free worker.
-      for (i = 0; i < queue.length; i++) {
-        p = queue[i];
-        p.d = Math.min(L.pre.len - i * GAP, p.d + v * dt);
-      }
-      while (queue.length && queue[0].d >= L.pre.len - 0.5) {
-        var lane = freeLane();
-        if (lane < 0) break;
-        assign(queue.shift(), lane);
-      }
-      var finished = [];
-      packets.forEach(function (pk) {
-        if (pk.stage === "pre") {
-          var before = pk.d;
-          pk.d += v * dt;
-          if (before <= gate && pk.d > gate) {
-            if (queue.length + transit >= QUEUE_CAP) { pk.d = gate; pk.stage = "held"; held.push(pk); return; }
-            transit++;
-          }
-          var stop = L.pre.len - queue.length * GAP;
-          if (pk.d >= stop) {
-            var free = queue.length === 0 ? freeLane() : -1;
-            if (free >= 0) assign(pk, free);
-            else { pk.d = stop; pk.stage = "queue"; queue.push(pk); }
-          }
-        } else if (pk.stage === "lane") {
-          if (pk.dwell > 0) {
-            pk.dwell -= ms;
-            if (pk.dwell <= 0) {
-              pk.dwell = 0; pk.processed = true;
-              if (pk.lane < laneBusy.length) laneBusy[pk.lane] = false;
-            }
-          } else if (!pk.processed) {
-            pk.d = Math.min(pk.dwellAt, pk.d + v * dt);
-            if (pk.d >= pk.dwellAt) pk.dwell = DWELL_MS;
-          } else {
-            pk.d += v * dt;
-            if (pk.d >= pk.path.len) { pk.stage = "post"; pk.d = 0; }
-          }
-        } else if (pk.stage === "post") {
-          pk.d += v * dt;
-          if (pk.d >= L.post.len) finished.push(pk);
+      } else if (burstLeft > 0) {
+        if (arrivalClock >= BURST_GAP) {
+          arrivalClock = 0;
+          burstLeft--;
+          newImage();
+          if (!burstLeft) runOpen = true;
         }
-      });
-      if (finished.length) {
-        processed += finished.length;
-        pingUntil = (window.performance ? performance.now() : Date.now()) + 220;
-        packets = packets.filter(function (pk) { return finished.indexOf(pk) < 0; });
-        finished.forEach(retire);
+      } else if (!runOpen && simT >= nextBurstAt) {
+        burstLeft = BURST;
       }
     }
 
-    function render() {
-      var busy = {};
-      packets.forEach(function (p) {
-        var pos, kind;
-        if (p.stage === "pre" || p.stage === "queue" || p.stage === "held") {
-          pos = pointAt(L.pre, p.d);
-          kind = p.d < L.pre.cum[1] ? "sample" : "pixel";
-        } else if (p.stage === "lane") {
-          pos = pointAt(p.path, p.d);
-          kind = p.processed ? "feature" : "pixel";
-          if (p.dwell > 0) busy[p.lane] = true;
-        } else {
-          pos = pointAt(L.post, p.d);
-          kind = "feature";
+    function makeRow() {
+      var cell = CELLS[Math.floor(rand() * CELLS.length)];
+      var f = cell[1];
+      var phase = Math.floor(rand() * 4);
+      var row = {
+        image: "img_" + String(1000 + imageNo++),
+        cell: cell[0],
+        phase: phase,
+        spindle: 6 + 12 * f + (rand() - 0.5) * 1.6,
+        area: 900 * f * f + (rand() - 0.5) * 60,
+        flag: rand() < 0.08
+      };
+      phaseCounts[phase]++;
+      if (tbody) {
+        var tr = doc.createElement("tr");
+        [row.image, row.cell, F.phases[phase], num(row.spindle, 1), num(Math.max(20, row.area), 0)].forEach(function (text) {
+          var td = doc.createElement("td");
+          td.textContent = text;
+          tr.appendChild(td);
+        });
+        var qc = doc.createElement("td");
+        var badge = doc.createElement("span");
+        badge.className = "qc " + (row.flag ? "flag" : "pass");
+        badge.textContent = row.flag ? F.flag : F.pass;
+        qc.appendChild(badge);
+        tr.appendChild(qc);
+        tbody.insertBefore(tr, tbody.firstChild);
+        while (tbody.children.length > TABLE_ROWS) tbody.removeChild(tbody.lastChild);
+      }
+      return row;
+    }
+
+    function consume(key, extra) {
+      if (!launch("consumer", L.cpaths[key], extra ? Object.assign({ key: key }, extra) : { key: key })) {
+        deliver({ key: key, train: !!(extra && extra.train) });
+      }
+    }
+    function updateDash() {
+      var top = Math.max.apply(null, phaseCounts) || 1;
+      dashBars.forEach(function (bar, i) {
+        var h = phaseCounts[i] ? 4 + 20 * phaseCounts[i] / top : 0;
+        setAttrs(bar, { y: r1(11 - h), height: r1(h) });
+      });
+    }
+    function deliver(p) {
+      ping(p.key);
+      if (p.key === "dash") {
+        updateDash();
+      } else if (p.key === "ml") {
+        if (p.train) model++;
+        else predictions++;
+      } else if (p.key === "auto") {
+        alerts++;
+      }
+    }
+
+    function arrive(p) {
+      if (p.type === "ingest") {
+        queue++;
+        ping("sqs");
+      } else if (p.type === "job") {
+        stored++;
+        ping("db");
+        var row = makeRow();
+        consume("dash");
+        if (stored % 10 === 0) consume("ml", { train: true });
+        else if (model > 0) consume("ml");
+        if (row.flag) consume("auto");
+        if (row.phase === 1 || row.phase === 2) consume("render");
+      } else {
+        deliver(p);
+      }
+    }
+
+    function finishJob(p) {
+      var slot = slots[p.slot];
+      processed++;
+      p.processed = true;
+      if (slot.drain) { slot.state = "off"; slot.drain = false; }
+      else { slot.state = "idle"; slot.idleSince = simT; }
+    }
+
+    function dispatch() {
+      for (var i = 0; i < MAXW && queue > 0; i++) {
+        var slot = slots[i];
+        if (slot.state === "idle" && !slot.drain) {
+          queue--;
+          slot.state = "busy";
+          ping("lambda", 160);
+          launch("job", L.lanes[i], { slot: i });
         }
+      }
+    }
+
+    function startSlot(delay) {
+      for (var i = 0; i < MAXW; i++) {
+        if (slots[i].state === "off") { slots[i].state = "starting"; slots[i].readyAt = simT + delay; return true; }
+      }
+      return false;
+    }
+    function keepDraining() {
+      for (var i = 0; i < MAXW; i++) {
+        if (slots[i].drain) { slots[i].drain = false; return true; }
+      }
+      return false;
+    }
+    function stopSlot(minIdle) {
+      for (var i = MAXW - 1; i >= 0; i--) {
+        var s = slots[i];
+        if (s.state === "starting" || (s.state === "idle" && simT - s.idleSince >= minIdle)) { s.state = "off"; s.drain = false; return true; }
+      }
+      return false;
+    }
+
+    function scale(ms) {
+      slots.forEach(function (s) {
+        if (s.state === "starting" && simT >= s.readyAt) { s.state = "idle"; s.idleSince = simT; }
+      });
+      var active = activeCount(false);
+      if (autoScale) {
+        var busy = 0;
+        slots.forEach(function (s) { if (s.state === "busy") busy++; });
+        var desired = clamp(busy + Math.ceil(queue / 3), 0, MAXW);
+        scaleClock += ms;
+        if (desired > active && scaleClock >= 600) {
+          if (startSlot(900)) scaleClock = 0;
+        } else if (desired < active && scaleClock >= 500) {
+          if (stopSlot(2000)) scaleClock = 0;
+        }
+      } else {
+        while (active < target && (keepDraining() || startSlot(400))) active++;
+        while (active > target) {
+          if (stopSlot(0)) { active--; continue; }
+          // Only busy workers are left: let them finish their image, then shut down.
+          var drained = false;
+          for (var i = MAXW - 1; i >= 0 && !drained; i--) {
+            if (slots[i].state === "busy" && !slots[i].drain) { slots[i].drain = true; drained = true; }
+          }
+          if (!drained) break;
+          active--;
+        }
+      }
+      if (runOpen && burstLeft === 0 && queue === 0 && !packets.some(function (p) { return p.type !== "consumer"; })) {
+        runOpen = false;
+        nextBurstAt = simT + BURST_PAUSE;
+        consume("auto");  // "run complete" notification
+      }
+    }
+
+    function step(dt) {
+      var ms = dt * 1000;
+      simT += ms;
+      arrivals(ms);
+      var v = L.speed * dt;
+      packets.forEach(function (p) {
+        if (p.dwell > 0) {
+          p.dwell -= ms;
+          if (p.dwell <= 0) { p.dwell = 0; finishJob(p); }
+          return;
+        }
+        p.d += v;
+        if (p.type === "job" && !p.processed && p.d >= p.path.dwellAt) {
+          p.d = p.path.dwellAt;
+          p.dwell = DWELL_MS * (0.75 + rand() * 0.5);
+          return;
+        }
+        if (p.d >= p.path.len) { p.done = true; arrive(p); }
+      });
+      if (packets.some(function (p) { return p.done; })) {
+        packets = packets.filter(function (p) {
+          if (p.done) { retire(p); return false; }
+          return true;
+        });
+      }
+      // Scale first, so a worker that has just booted takes an image in the same step.
+      scale(ms);
+      dispatch();
+    }
+
+    /* --- rendering --- */
+    function text(el, value) {
+      if (el && shown[el.id] !== value) { el.textContent = value; shown[el.id] = value; }
+    }
+    function render() {
+      packets.forEach(function (p) {
+        var kind;
+        if (p.type === "ingest") kind = p.d < p.path.cum[1] ? "sample" : "pixel";
+        else if (p.type === "job") kind = p.processed ? "row" : "pixel";
+        else kind = p.key;
         var s = SHAPES[kind];
         if (p.kind !== kind) {
           p.kind = kind;
           setAttrs(p.el, { width: s.w, height: s.h, rx: s.rx, "class": s.cls });
         }
+        var pos = pointAt(p.path, p.d);
         setAttrs(p.el, { x: r1(pos.x - s.w / 2), y: r1(pos.y - s.h / 2) });
       });
-      boxes.forEach(function (b, i) { b.classList.toggle("busy", !!busy[i]); });
-      var now = window.performance ? performance.now() : Date.now();
-      if (nodes[5]) nodes[5].classList.toggle("ping", now < pingUntil);
-      if (queueOut) queueOut.textContent = String(queue.length + held.length);
-      if (doneOut) doneOut.textContent = String(processed);
+      slotRects.forEach(function (rect, i) {
+        var st = slots[i].state;
+        var cls = "box " + st + (slots[i].drain ? " draining" : "");
+        if (rect.getAttribute("class") !== cls) rect.setAttribute("class", cls);
+      });
+      if (sqsFill) {
+        var h = 30 * Math.min(1, queue / 24);
+        setAttrs(sqsFill, { y: r1(15 - h), height: r1(h) });
+      }
+      nodeGroups.forEach(function (g) {
+        var key = g.getAttribute("data-key");
+        g.classList.toggle("ping", (pings[key] || 0) > simT);
+      });
+      var active = activeCount(false);
+      text(out.workers, workersText(active));
+      if (autoScale) {
+        var value = String(clamp(active, 1, MAXW));
+        if (slider.value !== value) slider.value = value;
+        if (slider.getAttribute("aria-valuetext") !== workersText(active)) slider.setAttribute("aria-valuetext", workersText(active));
+      }
+      text(out.queue, num(queue));
+      text(out.done, num(processed));
+      text(out.stored, num(stored));
+      text(out.pred, num(predictions));
+      text(out.alert, num(alerts));
     }
 
-    function prewarm(seconds) {
-      var keep = processed;  // the warm-up only fills the scene; it must not count as work done
+    function advance(seconds) {
       for (var t = 0; t < seconds; t += 1 / 30) step(1 / 30);
-      processed = keep;
       render();
     }
 
+    /* --- animation loop --- */
     function frame(t) {
       raf = 0;
       if (!last) last = t;
@@ -696,77 +957,110 @@
       if (raf) { window.cancelAnimationFrame(raf); raf = 0; }
       last = 0;
     }
+    function setPlaying(on) {
+      playing = on;
+      toggle.textContent = playing ? F.pause : F.play;
+      if (playing) schedule(); else halt();
+    }
 
     function setMode(m) {
       if (m === mode) return;
+      var first = !mode;
       mode = m;
       halt();
-      packets.forEach(retire);
-      packets = []; queue = []; held = [];
-      L = layoutFor(mode, workers);
+      // Keep every packet's progress when the layout changes, so nothing is lost or counted twice.
+      var progress = packets.map(function (p) { return p.path ? p.d / p.path.len : 0; });
+      L = layoutFor(mode);
       svg.setAttribute("viewBox", "0 0 " + L.w + " " + L.h);
       svg.classList.toggle("is-vertical", mode !== "wide");
-      recomputeLaneBusy();
       drawStatic();
-      prewarm(12);
+      packets.forEach(function (p, i) {
+        p.path = pathFor(p);
+        p.d = progress[i] * p.path.len;
+        if (p.type === "job") {
+          if (p.dwell > 0 || (!p.processed && p.d > p.path.dwellAt)) p.d = p.path.dwellAt;
+          if (p.processed && p.d < p.path.dwellAt) p.d = p.path.dwellAt;
+        }
+        p.kind = "";
+      });
+      if (first) advance(24); else render();  // warm up once so the scene and table start filled
       schedule();
     }
-    function setWorkers(k) {
-      workers = k;
-      L = layoutFor(mode, workers);
-      var requeue = [];
-      packets.forEach(function (p) {
-        if (p.stage !== "lane") return;
-        if (p.lane < k) {
-          // Same worker, new geometry: follow the redrawn lane.
-          p.path = L.lanes[p.lane].path;
-          p.dwellAt = L.lanes[p.lane].dwellAt;
-          if (p.dwell > 0) p.d = p.dwellAt;
-        } else if (!p.processed) {
-          requeue.push(p);  // worker removed: its job goes back to the front of the queue
-        } else {
-          p.stage = "post"; p.d = 0;  // finished result carries on to the dashboard
-        }
-      });
-      requeue.forEach(function (p) { p.stage = "queue"; p.lane = -1; p.path = null; p.dwell = 0; });
-      queue = requeue.concat(queue);
-      queue.forEach(function (p, i) { p.d = L.pre.len - i * GAP; });
-      recomputeLaneBusy();
-      drawStatic();
-      render();
-      if (workersOut) workersOut.textContent = k + (k === 1 ? " worker" : " workers");
-      workersInput.setAttribute("aria-valuetext", k + (k === 1 ? " parallel worker" : " parallel workers"));
-    }
+    var measuredWidth = -1;
     function measureMode() {
       var width = host.clientWidth || svg.getBoundingClientRect().width;
+      if (width === measuredWidth) return;  // only the width decides the layout
+      measuredWidth = width;
+      host.classList.toggle("split", width < WIDE_MIN && width >= SPLIT_MIN);
       setMode(width >= WIDE_MIN ? "wide" : "vertical");
     }
 
-    workersInput.addEventListener("input", function () { setWorkers(toInt(workersInput.value, 1, 6, 3)); });
-    toggle.addEventListener("click", function () {
-      playing = !playing;
-      toggle.textContent = playing ? "Pause animation" : "Play animation";
-      if (playing) schedule(); else halt();
+    function workersText(n) {
+      return fmt(n === 1 ? F.worker1 : F.workerN, { n: n });
+    }
+    function sliderText() {
+      slider.setAttribute("aria-valuetext", workersText(target));
+    }
+    function nudge(seconds) {
+      // While paused (or with reduced motion) show the effect of a control as a new still frame.
+      if (!playing) advance(seconds); else render();
+    }
+
+    slider.addEventListener("input", function () {
+      target = toInt(slider.value, 1, MAXW, 3);
+      sliderText();
+      if (!autoScale) { scale(0); render(); }
     });
+    // "change" fires when a drag ends (and on every key press): long enough for
+    // new workers to boot and for workers that were told to stop to finish.
+    slider.addEventListener("change", function () {
+      if (!autoScale) nudge(2.5);
+    });
+    autoBox.addEventListener("change", function () {
+      autoScale = autoBox.checked;
+      slider.disabled = autoScale;
+      slots.forEach(function (s) { s.drain = false; });
+      if (!autoScale) {
+        // Keep the workers that are running now; the slider already shows how many.
+        target = clamp(activeCount(false), 1, MAXW);
+        slider.value = String(target);
+        sliderText();
+        scale(0);
+      }
+      nudge(2);
+    });
+    workloadBtns.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var next = btn.getAttribute("data-workload") === "screen" ? "screen" : "daily";
+        workloadBtns.forEach(function (b) { b.setAttribute("aria-pressed", String(b === btn)); });
+        if (next === workload) return;
+        workload = next;
+        arrivalClock = 0;
+        if (workload === "screen") { burstLeft = BURST; runOpen = false; }
+        else { burstLeft = 0; runOpen = false; nextArrival = 400; }
+        nudge(6);
+      });
+    });
+    toggle.addEventListener("click", function () { setPlaying(!playing); });
     doc.addEventListener("visibilitychange", function () { if (doc.hidden) halt(); else schedule(); });
     if ("IntersectionObserver" in window) {
       new IntersectionObserver(function (entries) {
         visible = entries[entries.length - 1].isIntersecting;
         if (visible) schedule(); else halt();
-      }).observe(svg);
+      }).observe(host);
     }
     if ("ResizeObserver" in window) new ResizeObserver(measureMode).observe(host);
     else window.addEventListener("resize", measureMode);
+    onReducedMotion(function () { setPlaying(false); });
 
-    onReducedMotion(function () { playing = false; halt(); toggle.textContent = "Play animation"; });
-    toggle.textContent = playing ? "Pause animation" : "Play animation";
-    if (workersOut) workersOut.textContent = workers + (workers === 1 ? " worker" : " workers");
-    workersInput.setAttribute("aria-valuetext", workers + (workers === 1 ? " parallel worker" : " parallel workers"));
+    slider.disabled = autoScale;
+    sliderText();
+    toggle.textContent = playing ? F.pause : F.play;
     measureMode();
   }
 
   function init() {
-    [initHeaderOffset, initMenu, initScrollSpy, initRoleToggles, initSkillFilters, initPublications, initContact, initSpindle, initFlow].forEach(safe);
+    [initHeaderOffset, initMenu, initToTop, initRoleToggles, initSkillFilters, initPublications, initContact, initSpindle, initFlow].forEach(safe);
   }
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", init);
   else init();

@@ -1,43 +1,69 @@
 """End-to-end tests in headless Chromium (Playwright). The local server sends
-the same Content-Security-Policy as CloudFront, so anything the production
-policy would block fails here too."""
+the same Content-Security-Policy as CloudFront and handles folder URLs like
+the CloudFront Function, so anything production would block or break fails
+here too."""
 
 import re
+import textwrap
 
 import pytest
 
-from conftest import PAGE
+from conftest import ALL_PAGES, LANGS, PAGE_IDS, STRINGS, TEMPLATE, page_file
 
 EMAIL = "william.okafornta@gmail.com"
 PHONE = {"width": 390, "height": 844}
+DESKTOP = {"width": 1440, "height": 900}
 
 
-def wait_until_greater(page, selector, value, timeout_ms=8000):
+def number(page, selector):
+    return int(re.sub(r"\D", "", page.inner_text(selector)) or 0)
+
+
+def poll(check, timeout_ms=10000, step_ms=100, page=None):
     """Poll from Python: page.wait_for_function(string) would need eval, which the CSP blocks."""
     waited = 0
-    while waited < timeout_ms:
-        current = int(page.inner_text(selector))
-        if current > value:
-            return current
-        page.wait_for_timeout(100)
-        waited += 100
-    raise AssertionError(f"{selector} stayed at {value} for {timeout_ms} ms")
+    while waited <= timeout_ms:
+        value = check()
+        if value:
+            return value
+        page.wait_for_timeout(step_ms)
+        waited += step_ms
+    raise AssertionError(f"condition not met within {timeout_ms} ms")
+
+
+def wait_until_greater(page, selector, value, timeout_ms=10000):
+    return poll(lambda: number(page, selector) > value and number(page, selector), timeout_ms, page=page)
 
 
 def visible_count(page, selector):
     return page.eval_on_selector_all(selector, "els => els.filter(e => e.offsetParent !== null || e.getClientRects().length).length")
 
 
+def js(lang):
+    return STRINGS[lang]["js"]
+
+
+def fmt(template, **values):
+    return re.sub(r"\{(\w+)\}", lambda m: str(values[m.group(1)]), template)
+
+
 # ---------- Loading, security and layout ----------
 
-@pytest.mark.parametrize("size", [{"width": 1440, "height": 900}, PHONE], ids=["desktop", "phone"])
-def test_page_loads_without_errors_or_csp_violations(open_page, base_url, size):
-    page, probe = open_page(**size, reduced_motion="no-preference", wait_ms=1500)
+@pytest.mark.parametrize("key", ALL_PAGES, ids=PAGE_IDS)
+def test_every_page_loads_cleanly_on_desktop(open_page, key):
+    page, probe = open_page(page_file(*key), **DESKTOP, reduced_motion="no-preference", wait_ms=900)
     assert probe.response.status == 200
     assert "Okafornta" in page.title()
+    assert page.get_attribute("html", "lang") == STRINGS[key[1]]["html_lang"]
     assert probe.errors == []
     assert probe.csp_violations() == []
     assert probe.third_party_requests() == [], "the site must not contact third parties"
+
+
+@pytest.mark.parametrize("key", ALL_PAGES, ids=PAGE_IDS)
+def test_every_page_loads_cleanly_on_a_phone(open_page, key):
+    page, probe = open_page(page_file(*key), **PHONE, wait_ms=500)
+    assert probe.errors == [] and probe.csp_violations() == []
 
 
 def test_all_images_and_fonts_load(open_page):
@@ -49,46 +75,111 @@ def test_all_images_and_fonts_load(open_page):
     assert "Public Sans" in loaded and "Literata" in loaded
 
 
-@pytest.mark.parametrize("width", [320, 375, 414, 768, 900, 1024, 1280, 1920])
-def test_no_horizontal_overflow(open_page, width):
-    page, _ = open_page(width=width, height=900)
-    overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
-    assert overflow <= 0, f"page is {overflow}px wider than a {width}px viewport"
+@pytest.mark.parametrize("key", ALL_PAGES, ids=PAGE_IDS)
+def test_no_horizontal_overflow_at_any_width(open_page, key):
+    page, _ = open_page(page_file(*key), width=320, height=800)
+    for width in (320, 360, 375, 414, 600, 768, 900, 1024, 1280, 1440, 1920):
+        page.set_viewport_size({"width": width, "height": 800})
+        page.wait_for_timeout(60)
+        overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        assert overflow <= 0, f"page is {overflow}px wider than a {width}px viewport"
 
 
-def test_404_page(open_page):
-    page, probe = open_page("does-not-exist")
+def test_404_page_offers_both_languages(open_page):
+    page, probe = open_page("missing-page.html")
     assert probe.response.status == 404
     assert "does not exist" in page.inner_text("h1")
-    assert page.get_attribute("a.btn.solid", "href") == "/"
+    hrefs = page.eval_on_selector_all(".hero-cta a.btn", "as => as.map(a => a.getAttribute('href'))")
+    assert "/" in hrefs and "/de/" in hrefs
     # The only expected message is Chrome reporting the 404 status of the page itself.
-    assert [e for e in probe.errors if "does-not-exist" not in e and "status of 404" not in e] == []
-    page.click("a.btn.solid")
+    assert [e for e in probe.errors if "missing-page" not in e and "status of 404" not in e] == []
+    page.click('a[href="/de/"]')
     page.wait_for_load_state("load")
-    assert page.url.endswith("/")
-    assert "Okafornta" in page.title()
+    assert page.get_attribute("html", "lang") == "de-DE"
+
+
+def test_folder_urls_work_like_cloudfront(open_page, base_url):
+    page, probe = open_page("de")
+    assert page.url == f"{base_url}/de/", "the missing slash is added by a redirect"
+    assert page.get_attribute("html", "lang") == "de-DE"
+    page.goto(f"{base_url}/")
+    assert page.get_attribute("html", "lang") == "en-GB"
+
+
+@pytest.mark.parametrize("clean, target", [("cv", "cv.html"), ("de/skills", "de/skills.html")])
+def test_clean_page_urls_lead_to_the_page(open_page, base_url, clean, target):
+    page, probe = open_page(clean)
+    assert page.url == f"{base_url}/{target}"
+    assert page.locator("h1").count() == 1
+
+
+def _cloudfront_function_code():
+    text = TEMPLATE.read_text(encoding="utf-8")
+    block = re.search(r"FunctionCode: \|\n((?: {8}.*\n|\n)+)", text).group(1)
+    return textwrap.dedent(block)
+
+
+def test_cloudfront_function_rewrites_folders_and_blocks_open_redirects(browser):
+    context = browser.new_context()
+    page = context.new_page()
+    page.goto("about:blank")
+    uris = ["/", "/de/", "/de", "/cv", "/de/skills", "//evil", "//evil.example", "///evil.example/x",
+            "/\\evil.example/x", "/\\/evil.example", "\\\\evil.example\\x", "//de/", "/de/skills.html", "/assets/css/site.css"]
+    results = page.evaluate(
+        """([code, uris]) => {
+            const handler = new Function(code + '\\nreturn handler;')();
+            return uris.map(uri => { const r = handler({ request: { uri: uri, headers: {} } });
+                return { uri: uri, status: r.statusCode || 0, path: r.uri || '', location: r.headers && r.headers.location ? r.headers.location.value : '' }; });
+        }""",
+        [_cloudfront_function_code(), uris],
+    )
+    context.close()
+    by_uri = {r["uri"]: r for r in results}
+    assert len(by_uri) == len(uris)
+    assert by_uri["/"]["path"] == "/index.html"
+    assert by_uri["/de/"]["path"] == "/de/index.html" and by_uri["//de/"]["path"] == "/de/index.html"
+    assert by_uri["/de"]["status"] == 301 and by_uri["/de"]["location"] == "/de/"
+    assert by_uri["/cv"]["location"] == "/cv.html" and by_uri["/de/skills"]["location"] == "/de/skills.html"
+    for result in results:
+        if result["status"] == 301:  # every redirect must stay on this site
+            location = result["location"]
+            assert location.startswith("/") and not location.startswith(("//", "/\\")) and "\\" not in location, \
+                f"open redirect: {result['uri']} -> {location}"
+    assert by_uri["//evil"]["location"] == "/evil.html" and by_uri["///evil.example/x"]["location"] == "/evil.example/x.html"
+    assert by_uri["/\\evil.example/x"]["location"] == "/evil.example/x.html"
+    assert by_uri["//evil.example"]["status"] == 0, "a file-like path is passed to S3 (and answered with the 404 page)"
+    assert by_uri["/de/skills.html"]["path"] == "/de/skills.html" and by_uri["/de/skills.html"]["status"] == 0
+    assert by_uri["/assets/css/site.css"]["path"] == "/assets/css/site.css"
 
 
 # ---------- Navigation ----------
 
-def test_navigation_links_reach_their_sections(open_page):
-    page, _ = open_page()
-    hrefs = page.eval_on_selector_all("#site-nav a", "as => as.map(a => a.getAttribute('href'))")
-    assert len(hrefs) >= 10
-    for href in hrefs:
-        page.click(f'#site-nav a[href="{href}"]')
-        page.wait_for_timeout(100)
-        box = page.locator(href).bounding_box()
-        assert box is not None and box["y"] < 900 and box["y"] + box["height"] > 0, f"{href} not in view"
-        assert page.evaluate("location.hash") == href
+@pytest.mark.parametrize("lang", LANGS)
+def test_main_navigation_reaches_every_page(open_page, lang):
+    page, probe = open_page(page_file("index", lang))
+    labels = STRINGS[lang]["pages"]
+    for key in labels:
+        page.click(f'#site-nav a:text-is("{labels[key]["nav"]}")')
+        page.wait_for_load_state("load")
+        assert page.url.endswith("/" + page_file(key, lang).replace("index.html", "")), page.url
+        assert page.inner_text('#site-nav a[aria-current="page"]') == labels[key]["nav"]
+        assert page.locator("h1").count() == 1
+    assert probe.errors == []
 
 
-def test_scrollspy_marks_current_section(open_page):
-    page, _ = open_page()
-    page.click('#site-nav a[href="#experience"]')
-    page.wait_for_timeout(200)
-    assert page.get_attribute('#site-nav a[href="#experience"]', "aria-current") == "location"
-    assert page.locator('#site-nav a[aria-current]').count() == 1
+@pytest.mark.parametrize("key", [k for k in ALL_PAGES if k[1] == "en"], ids=[p for p, _ in ALL_PAGES if _ == "en"])
+def test_language_switch_round_trip(open_page, key):
+    page_name = key[0]
+    page, _ = open_page(page_file(page_name, "en"))
+    page.click('.lang-switch a[hreflang="de"]')
+    page.wait_for_load_state("load")
+    assert page.get_attribute("html", "lang") == "de-DE"
+    assert page.inner_text('#site-nav a[aria-current="page"]') == STRINGS["de"]["pages"][page_name]["nav"]
+    assert page.get_attribute('.lang-switch a[aria-current]', "hreflang") == "de"
+    page.click('.lang-switch a[hreflang="en"]')
+    page.wait_for_load_state("load")
+    assert page.get_attribute("html", "lang") == "en-GB"
+    assert page.inner_text('#site-nav a[aria-current="page"]') == STRINGS["en"]["pages"][page_name]["nav"]
 
 
 def test_skip_link_moves_focus_to_main_content(open_page):
@@ -101,7 +192,7 @@ def test_skip_link_moves_focus_to_main_content(open_page):
 
 
 def test_back_to_top_button(open_page):
-    page, _ = open_page()
+    page, _ = open_page("experience.html")
     assert not page.is_visible("#toTop")
     page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
     page.wait_for_timeout(200)
@@ -112,35 +203,62 @@ def test_back_to_top_button(open_page):
     assert page.evaluate("document.activeElement.id") == "content"
 
 
+def test_back_to_top_never_hides_the_focused_element(open_page):
+    page, _ = open_page("experience.html", **PHONE)
+    page.evaluate("window.scrollTo(0, 2000)")
+    page.wait_for_timeout(200)
+    assert page.is_visible("#toTop")
+    # Put a focusable control exactly where the floating button sits (CSSOM edits are allowed by the CSP).
+    page.evaluate("""() => {
+        const b = document.getElementById('toTop').getBoundingClientRect();
+        const probe = document.createElement('button');
+        probe.type = 'button'; probe.id = 'probe'; probe.textContent = 'probe';
+        Object.assign(probe.style, { position: 'fixed', left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' });
+        document.querySelector('main').appendChild(probe);
+    }""")
+    page.focus("#probe")
+    page.wait_for_timeout(250)
+    assert not page.is_visible("#toTop"), "the floating button covers the focused control (WCAG 2.4.11)"
+    page.focus("#content")
+    page.wait_for_timeout(250)
+    assert page.is_visible("#toTop")
+
+
 def test_mobile_menu_and_sticky_header(open_page):
-    page, _ = open_page(**PHONE)
+    page, _ = open_page("experience.html", **PHONE)
     assert not page.is_visible("#site-nav")
     page.click("#menuBtn")
     assert page.is_visible("#site-nav")
     assert page.get_attribute("#menuBtn", "aria-expanded") == "true"
-    page.click('#site-nav a[href="#publications"]')
-    page.wait_for_timeout(200)
-    assert not page.is_visible("#site-nav"), "menu should close after choosing a section"
-    assert page.get_attribute("#menuBtn", "aria-expanded") == "false"
+    page.click("#menuBtn")
+    assert not page.is_visible("#site-nav")
+    page.click('.on-page a[href="#education"]')
+    page.wait_for_timeout(300)
     header = page.locator("header.side").bounding_box()
-    heading = page.locator("#pub-h").bounding_box()
+    heading = page.locator("#edu-h").bounding_box()
     assert abs(header["y"]) < 1, "mobile header must stay pinned to the top"
     assert heading["y"] >= header["y"] + header["height"], "section heading is hidden under the sticky header"
-
-
-def test_mobile_menu_closes_with_escape_and_returns_focus(open_page):
-    page, _ = open_page(**PHONE)
     page.click("#menuBtn")
+    page.click('#site-nav a:text-is("Skills")')
+    page.wait_for_load_state("load")
+    assert page.url.endswith("/skills.html") and not page.is_visible("#site-nav")
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_mobile_menu_closes_with_escape_and_returns_focus(open_page, lang):
+    page, _ = open_page(page_file("experience", lang), **PHONE)
+    page.click("#menuBtn")
+    assert page.inner_text("#menuBtn") == js(lang)["close"]
     page.keyboard.press("Escape")
     assert not page.is_visible("#site-nav")
     assert page.evaluate("document.activeElement.id") == "menuBtn"
-    assert page.inner_text("#menuBtn") == "Menu"
+    assert page.inner_text("#menuBtn") == js(lang)["menu"]
 
 
 def test_mobile_menu_closes_when_focus_leaves_it(open_page):
-    page, _ = open_page(**PHONE)
+    page, _ = open_page("experience.html", **PHONE)
     page.click("#menuBtn")
-    page.focus('#site-nav a[href="#contact"]')
+    page.focus('#site-nav li:last-child a')
     page.keyboard.press("Tab")
     assert not page.is_visible("#site-nav"), "focus must not move behind the open menu (WCAG 2.4.11)"
     focused = page.evaluate("document.activeElement.getBoundingClientRect().top")
@@ -149,30 +267,74 @@ def test_mobile_menu_closes_when_focus_leaves_it(open_page):
 
 
 def test_mobile_menu_closes_on_outside_click(open_page):
-    page, _ = open_page(**PHONE)
+    page, _ = open_page("experience.html", **PHONE)
     page.click("#menuBtn")
     page.mouse.click(200, 700)
     assert not page.is_visible("#site-nav")
 
 
+@pytest.mark.parametrize("lang", LANGS)
+@pytest.mark.parametrize("width", [320, 390, 412, 430])
+def test_phone_header_keeps_the_name_whole(open_page, lang, width):
+    page, _ = open_page(page_file("experience", lang), width=width, height=800)
+    split = page.evaluate("""() => {
+        const a = document.querySelector('.name a');
+        const node = a.firstChild, text = node.textContent, broken = [];
+        let i = 0;
+        for (const word of text.split(' ')) {
+            const r = document.createRange();
+            r.setStart(node, i); r.setEnd(node, i + word.length);
+            const lines = new Set([...r.getClientRects()].map(q => Math.round(q.top)));
+            if (lines.size > 1) broken.push(word);
+            i += word.length + 1;
+        }
+        return broken;
+    }""")
+    assert split == [], f"words broken across lines: {split}"
+    assert page.is_visible(f'.lang-switch a[hreflang="{"en" if lang == "de" else "de"}"]')
+    assert page.locator("header.side").bounding_box()["height"] < 80
+
+
+NEXT_FRAME = "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_sticky_header_stays_one_line_and_is_measured_at_every_width(open_page, lang):
+    """The bar must stay compact from 320 to 900 px, and --header-h (which keeps anchored headings
+    clear of it) must match its real height, also after the web fonts have loaded."""
+    page, _ = open_page(page_file("experience", lang), width=320, height=800)
+    page.evaluate("() => document.fonts.ready.then(() => true)")
+    problems = []
+    for width in [*range(320, 900, 6), 900]:
+        page.set_viewport_size({"width": width, "height": 800})
+        page.evaluate(NEXT_FRAME)
+        height, offset = page.evaluate("""() => [document.querySelector('header.side').offsetHeight,
+            parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h'))]""")
+        if height > 72 or abs(offset - height) > 1:
+            problems.append((width, height, offset))
+    assert problems == []
+
+
 # ---------- Interactive sections ----------
 
-def test_experience_details_toggle(open_page):
-    page, _ = open_page()
+@pytest.mark.parametrize("lang", LANGS)
+def test_experience_details_toggle(open_page, lang):
+    page, _ = open_page(page_file("experience", lang))
     toggle = page.locator(".toggle")
     extras = page.locator("#phd-list li.extra")
-    assert extras.count() == 5 and not extras.first.is_visible()
+    more, less = toggle.get_attribute("data-more"), toggle.get_attribute("data-less")
+    assert extras.count() == 8 and not extras.first.is_visible()
     assert toggle.get_attribute("aria-expanded") == "false"
     toggle.click()
-    assert extras.first.is_visible() and visible_count(page, "#phd-list li") == 7
-    assert toggle.get_attribute("aria-expanded") == "true" and toggle.inner_text() == "Show fewer details"
+    assert extras.first.is_visible() and visible_count(page, "#phd-list li") == 10
+    assert toggle.get_attribute("aria-expanded") == "true" and toggle.inner_text() == less
     toggle.click()
-    assert not extras.first.is_visible()
-    assert toggle.inner_text() == "Show all details (5 more)"
+    assert not extras.first.is_visible() and toggle.inner_text() == more
 
 
-def test_skill_filters(open_page):
-    page, _ = open_page()
+@pytest.mark.parametrize("lang", LANGS)
+def test_skill_filters(open_page, lang):
+    page, _ = open_page(page_file("skills", lang))
     total = page.locator(".skill").count()
     for chip in page.locator(".chip").all():
         category = chip.get_attribute("data-filter")
@@ -182,12 +344,12 @@ def test_skill_filters(open_page):
         assert visible_count(page, ".skill") == expected, category
         assert chip.get_attribute("aria-pressed") == "true"
         assert page.locator('.chip[aria-pressed="true"]').count() == 1
-        wanted = f"Showing all {total} skill groups" if expected == total else f"Showing {expected} of {total} skill groups"
+        wanted = fmt(js(lang)["skillsAll"], n=total) if expected == total else fmt(js(lang)["skillsSome"], shown=expected, n=total)
         assert page.inner_text("#skillCount") == wanted
 
 
 def test_publication_search_and_filter(open_page):
-    page, _ = open_page()
+    page, _ = open_page("publications.html")
     total = page.locator(".pub").count()
     search = page.locator("#pubSearch")
 
@@ -218,43 +380,62 @@ def test_publication_search_and_filter(open_page):
     assert not page.is_visible("#pubEmpty")
 
 
-def test_copy_email_button(open_page):
-    page, _ = open_page(permissions=["clipboard-read", "clipboard-write"])
+def test_publication_counter_is_german_on_german_page(open_page):
+    page, _ = open_page("de/publications.html")
+    page.locator("#pubSearch").fill("plos")
+    assert page.inner_text("#pubCount") == fmt(js("de")["pubsSome"], shown=1, n=5)
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_copy_email_button(open_page, lang):
+    page, _ = open_page(page_file("index", lang), permissions=["clipboard-read", "clipboard-write"])
     page.click("#copyEmail")
     page.wait_for_selector("#toast.show")
-    assert page.inner_text("#toast") == "Email address copied"
+    assert page.inner_text("#toast") == js(lang)["copied"]
     assert page.evaluate("navigator.clipboard.readText()") == EMAIL
 
 
-def test_print_view_is_a_clean_cv_and_leaves_no_state_behind(open_page):
-    page, _ = open_page()
+@pytest.mark.parametrize("lang", LANGS)
+def test_cv_page_prints_a_complete_cv(open_page, lang):
+    page, _ = open_page(page_file("cv", lang))
     page.evaluate("window.print = () => { window.__printed = true; }")
     page.click("#printBtn")
     assert page.evaluate("window.__printed") is True
     assert page.locator(".t-item.open").count() == 0, "printing must not change on-screen state"
     page.emulate_media(media="print")
-    assert not page.is_visible("header.side")
-    assert not page.is_visible("#cell-to-cloud")
-    assert page.is_visible(".print-head")
-    assert EMAIL in page.inner_text(".print-head")
+    assert not page.is_visible("header.side") and not page.is_visible(".site-footer")
+    assert page.is_visible(".cv-head") and EMAIL in page.inner_text(".cv-head")
     assert page.locator("#phd-list li.extra").first.is_visible()
-    for screen_only in ("#contact", ".js-hint", ".hero-cta", ".pub-tools", ".site-footer"):
+    for screen_only in (".toggle", ".cv-actions", ".page-head h1", ".to-top"):
         assert not page.is_visible(screen_only), screen_only
-    assert visible_count(page, ".pub") == page.locator(".pub").count()
+    assert visible_count(page, ".pub") == page.locator(".pub").count() == 5
+    assert visible_count(page, ".skill") == page.locator(".skill").count()
+    assert visible_count(page, ".project") == page.locator(".project").count()
+    printed = page.eval_on_selector_all(".proj-links a, .cert a", "as => as.map(a => getComputedStyle(a, '::after').content)")
+    assert printed and all("https://" in c for c in printed), "printed links must show their address"
     page.emulate_media(media="screen")
-    assert not page.locator("#phd-list li.extra").first.is_visible()
+    assert page.locator("#phd-list li.extra").first.is_visible(), "the CV page shows every detail on screen too"
 
 
-# ---------- Illustrations ----------
+def test_other_pages_print_without_navigation(open_page):
+    page, _ = open_page("cell-to-cloud.html")
+    page.emulate_media(media="print")
+    assert not page.is_visible("header.side") and not page.is_visible(".flow-card")
+    assert page.is_visible("#flowSteps") and page.is_visible("h1")
 
-def test_cell_size_slider(open_page):
-    page, _ = open_page()
+
+# ---------- Home illustration ----------
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_cell_size_slider(open_page, lang):
+    page, _ = open_page(page_file("index", lang))
+    assert page.get_attribute("#cellSize", "aria-valuetext") == fmt(js(lang)["cellValue"], v=100)
     page.locator("#cellSize").fill("60")
-    assert page.inner_text("#sizeOut") == "Cell at 60% of full size."
-    assert page.get_attribute("#cellSize", "aria-valuetext") == "60% of full size"
+    assert page.inner_text("#sizeOut") == fmt(js(lang)["cellPct"], v=60)
+    assert page.get_attribute("#cellSize", "aria-valuetext") == fmt(js(lang)["cellValue"], v=60)
     assert float(page.get_attribute("#spindle ellipse", "rx")) == pytest.approx(168 * 0.6, abs=0.1)
     page.locator("#cellSize").fill("100")
-    assert page.inner_text("#sizeOut") == "Cell at full size."
+    assert page.inner_text("#sizeOut") == js(lang)["cellFull"]
 
 
 def test_cell_division_replays(open_page):
@@ -268,123 +449,275 @@ def test_cell_division_replays(open_page):
     assert max(later) - min(later) > max(start) - min(start) + 20, "spindle should elongate during the replay"
 
 
-def test_pipeline_diagram_structure_and_workers(open_page):
-    page, _ = open_page()
-    assert page.get_attribute("#flow", "viewBox") == "0 0 880 300"
-    assert page.locator("#flow .node").count() == 6
-    assert page.locator("#flow .box").count() == 3
-    for workers, label in ((6, "6 workers"), (1, "1 worker"), (4, "4 workers")):
-        page.locator("#workers").fill(str(workers))
-        assert page.locator("#flow .box").count() == workers
-        assert page.inner_text("#workersOut") == label
+# ---------- Cell to cloud ----------
+
+FLOW = "cell-to-cloud.html"
 
 
-def test_pipeline_switches_to_vertical_layout_on_phones(open_page):
-    page, _ = open_page(**PHONE)
-    assert page.get_attribute("#flow", "viewBox") == "0 0 380 620"
+def test_flow_structure_on_desktop(open_page):
+    page, _ = open_page(FLOW)
+    assert page.get_attribute("#flow", "viewBox") == "0 0 1074 330"
+    keys = page.eval_on_selector_all("#flow .node", "ns => ns.map(n => n.getAttribute('data-key'))")
+    assert keys == ["mic", "zarr", "s3", "lambda", "sqs", "table", "db", "cluster", "dash", "ml", "auto", "render"]
+    assert page.locator("#flow .box").count() == 8, "eight worker slots"
+    steps = page.eval_on_selector_all("#flowSteps li", "ls => ls.map(l => +l.getAttribute('data-step'))")
+    assert steps == list(range(1, 9))
+    assert page.is_disabled("#workers"), "the slider only applies when auto-scaling is off"
+    rows = page.locator("#featureRows tr").count()
+    assert 1 <= rows <= 5, "the warm-up fills the results table"
+    assert not page.is_visible(".nojs-note")
+    assert "split" not in page.get_attribute(".flow-card", "class")
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_flow_switches_to_vertical_layout_on_phones(open_page, width):
+    page, _ = open_page(FLOW, width=width, height=800)
+    assert page.get_attribute("#flow", "viewBox") == "0 0 340 872"
     assert "is-vertical" in page.get_attribute("#flow", "class")
+    assert "split" not in page.get_attribute(".flow-card", "class")
+    assert visible_count(page, ".feature-table th") == 6, "phones keep every column; the table scrolls sideways"
+    assert page.evaluate("(() => { const w = document.querySelector('.table-wrap'); return w.scrollWidth > w.clientWidth; })()")
 
 
-def test_pipeline_animates_and_can_be_paused(open_page):
-    page, _ = open_page(reduced_motion="no-preference")
+@pytest.mark.parametrize("lang", LANGS)
+@pytest.mark.parametrize("width", [768, 1024, 1180])
+def test_flow_controls_stay_beside_the_diagram_on_tablets_and_small_laptops(open_page, lang, width):
+    page, _ = open_page(page_file("cell-to-cloud", lang), width=width, height=800)
+    assert "split" in page.get_attribute(".flow-card", "class")
+    svg, panel = page.locator("#flow").bounding_box(), page.locator(".flow-panel").bounding_box()
+    assert panel["x"] >= svg["x"] + svg["width"], "the controls sit to the right of the diagram"
+    # Scroll to the bottom of the tall diagram: the controls and live numbers must still be in view.
+    page.evaluate("document.getElementById('flow').scrollIntoView({block: 'end', behavior: 'instant'})")
+    page.wait_for_timeout(100)
+    panel = page.locator(".flow-panel").bounding_box()
+    assert 0 <= panel["y"] and panel["y"] + panel["height"] <= 800
+    page.click('[data-workload="screen"]')
+    assert page.get_attribute('[data-workload="screen"]', "aria-pressed") == "true"
+
+
+@pytest.mark.parametrize("width", [1280, 1366, 1440])
+def test_wide_flow_text_stays_readable_on_laptops(open_page, width):
+    page, _ = open_page(FLOW, width=width, height=800)
+    assert page.get_attribute("#flow", "viewBox") == "0 0 1074 330"
+    sizes = page.evaluate("""() => {
+        const svg = document.getElementById('flow'), k = svg.getBoundingClientRect().width / 1074, out = {};
+        for (const cls of ['label', 'sublabel', 'zone-label']) {
+            out[cls] = Math.min(...[...svg.querySelectorAll('text.' + cls)].map(t => parseFloat(getComputedStyle(t).fontSize) * k));
+        }
+        return out;
+    }""")
+    assert sizes["label"] >= 12 and sizes["sublabel"] >= 10.5 and sizes["zone-label"] >= 9.5, sizes
+
+
+LABEL_CHECK = """() => {
+    const svg = document.getElementById('flow');
+    const box = el => el.getBoundingClientRect();
+    const labels = [...svg.querySelectorAll('text.label, text.sublabel, text.zone-label')].map(t => ({ t: t.textContent, b: box(t) }));
+    const zones = [...svg.querySelectorAll('rect.zone, rect.zone-vpc')].map(box);
+    const icons = [...svg.querySelectorAll('.node-bg')].map(box);
+    const frame = box(svg);
+    const hit = (a, b, m) => a.left < b.right - m && b.left < a.right - m && a.top < b.bottom - m && b.top < a.bottom - m;
+    const inside = (a, z) => a.left >= z.left - 0.5 && a.top >= z.top - 0.5 && a.right <= z.right + 0.5 && a.bottom <= z.bottom + 0.5;
+    const problems = [];
+    labels.forEach((a, i) => {
+        if (!inside(a.b, frame)) problems.push('outside the diagram: ' + a.t);
+        labels.slice(i + 1).forEach(b => { if (hit(a.b, b.b, 0.5)) problems.push('overlap: ' + a.t + ' / ' + b.t); });
+        zones.forEach(z => { if (hit(a.b, z, 0.5) && !inside(a.b, z)) problems.push('crosses a zone border: ' + a.t); });
+        icons.forEach(z => { if (hit(a.b, z, 0.5)) problems.push('covers an icon: ' + a.t); });
+    });
+    return problems;
+}"""
+
+
+@pytest.mark.parametrize("lang", LANGS)
+@pytest.mark.parametrize("width", [900, 1024, 1180, 1280, 1366, 1920, 320, 390, 768])
+def test_flow_labels_never_overlap_or_cross_borders(open_page, lang, width):
+    page, _ = open_page(page_file("cell-to-cloud", lang), width=width, height=900)
+    page.wait_for_timeout(200)
+    assert page.evaluate(LABEL_CHECK) == []
+
+
+def test_flow_animates_and_can_be_paused(open_page):
+    page, _ = open_page(FLOW, reduced_motion="no-preference")
     page.locator("#flow").scroll_into_view_if_needed()
-    page.locator("#workers").fill("6")
-    start = int(page.inner_text("#doneOut"))
+    start = number(page, "#doneOut")
     wait_until_greater(page, "#doneOut", start)
     page.click("#flowToggle")
-    assert page.inner_text("#flowToggle") == "Play animation"
-    paused = page.inner_text("#doneOut")
+    assert page.inner_text("#flowToggle") == js("en")["flow"]["play"]
+    paused = page.inner_text("#flowStats")
     page.wait_for_timeout(1500)
-    assert page.inner_text("#doneOut") == paused, "animation must stop when paused (WCAG 2.2.2)"
+    assert page.inner_text("#flowStats") == paused, "animation must stop when paused (WCAG 2.2.2)"
     page.click("#flowToggle")
-    assert page.inner_text("#flowToggle") == "Pause animation"
-    wait_until_greater(page, "#doneOut", int(paused))
+    assert page.inner_text("#flowToggle") == js("en")["flow"]["pause"]
+    wait_until_greater(page, "#doneOut", number(page, "#doneOut"))
 
 
-def test_pipeline_respects_reduced_motion(open_page):
-    page, _ = open_page(reduced_motion="reduce")
+def _workers(page):
+    return number(page, "#workersOut")
+
+
+def test_large_screen_burst_scales_workers_out(open_page):
+    page, _ = open_page(FLOW, reduced_motion="no-preference")
     page.locator("#flow").scroll_into_view_if_needed()
-    assert page.inner_text("#flowToggle") == "Play animation"
-    assert page.locator("#flow rect.pk-pixel, #flow rect.pk-feature, #flow rect.pk-sample").count() > 0, "static snapshot should show data"
-    before = page.inner_text("#doneOut")
-    page.wait_for_timeout(1200)
-    assert page.inner_text("#doneOut") == before
+    before = _workers(page)
+    page.click('[data-workload="screen"]')
+    assert page.get_attribute('[data-workload="screen"]', "aria-pressed") == "true"
+    assert page.get_attribute('[data-workload="daily"]', "aria-pressed") == "false"
+    peak_queue = 0
 
+    def scaled():
+        nonlocal peak_queue
+        peak_queue = max(peak_queue, number(page, "#queueOut"))
+        return _workers(page) >= 6
 
-def test_pipeline_steps_highlight_matching_diagram_stage(open_page):
-    page, _ = open_page()
-    page.hover('#flowSteps li[data-step="3"]')
-    assert "is-active" in page.get_attribute('#flow .node[data-step="3"]', "class")
-    page.mouse.move(0, 0)
-    assert "is-active" not in page.get_attribute('#flow .node[data-step="3"]', "class")
-
-
-def _flow_packets(page):
-    return page.eval_on_selector_all(
-        "#flow rect.pk-sample, #flow rect.pk-pixel, #flow rect.pk-feature",
-        "els => els.filter(e => e.getAttribute('visibility') !== 'hidden').map(e => ({"
-        " x: +e.getAttribute('x') + +e.getAttribute('width') / 2,"
-        " y: +e.getAttribute('y') + +e.getAttribute('height') / 2 }))",
-    )
-
-
-def test_pipeline_reroutes_packets_when_workers_change(open_page):
-    page, _ = open_page(reduced_motion="no-preference")
-    page.locator("#flow").scroll_into_view_if_needed()
-    page.locator("#workers").fill("6")
-    page.wait_for_timeout(2500)
-    for workers in (1, 6, 2):
-        page.locator("#workers").fill(str(workers))
+    poll(scaled, 12000, page=page)
+    assert _workers(page) > before
+    assert peak_queue >= 5, "a burst must build a visible queue in SQS"
+    busy = "bs => bs.filter(b => b.getAttribute('class').includes('busy')).length"
+    poll(lambda: page.eval_on_selector_all("#flow .box", busy) >= 4, 6000, page=page)
+    # While images wait in the queue, no running worker may be drawn as idle.
+    for _ in range(20):
+        queued, idle = page.evaluate("""() => [parseInt(document.getElementById('queueOut').textContent.replace(/\\D/g, ''), 10),
+            [...document.querySelectorAll('#flow .box')].filter(b => b.getAttribute('class').split(' ').includes('idle')).length]""")
+        assert not (queued > 0 and idle > 0), f"{idle} idle worker(s) drawn while {queued} images wait"
         page.wait_for_timeout(120)
-        boxes = page.eval_on_selector_all("#flow .box", "bs => bs.map(b => ({x: +b.getAttribute('x'), y: +b.getAttribute('y'),"
-                                          " w: +b.getAttribute('width'), h: +b.getAttribute('height')}))")
-        assert len(boxes) == workers
-        left, right = min(b["x"] for b in boxes), max(b["x"] + b["w"] for b in boxes)
-        for pk in _flow_packets(page):
-            if left + 4 < pk["x"] < right - 4:  # inside the worker column: must sit in a box
-                assert any(b["y"] - 1 <= pk["y"] <= b["y"] + b["h"] + 1 for b in boxes), (workers, pk, boxes)
-        for i, busy in enumerate(page.eval_on_selector_all("#flow .box", "bs => bs.map(b => b.classList.contains('busy'))")):
-            if busy:
-                b = boxes[i]
-                assert any(b["x"] <= pk["x"] <= b["x"] + b["w"] and b["y"] <= pk["y"] <= b["y"] + b["h"] for pk in _flow_packets(page))
 
 
-def test_pipeline_backlog_waits_in_s3_not_over_lambda(open_page):
-    page, _ = open_page(reduced_motion="no-preference")
+def test_turning_auto_scale_off_keeps_the_running_workers(open_page):
+    page, _ = open_page(FLOW, reduced_motion="no-preference")
     page.locator("#flow").scroll_into_view_if_needed()
+    page.click('[data-workload="screen"]')
+    poll(lambda: _workers(page) >= 6, 12000, page=page)
+    assert page.get_attribute("#workers", "aria-valuetext") == page.inner_text("#workersOut"), \
+        "while auto-scaling, the disabled slider reports the running workers"
+    page.click("#flowToggle")  # pause, so the count cannot change on its own
+    running = _workers(page)
+    page.uncheck("#autoScale")
+    assert page.input_value("#workers") == str(running)
+    assert _workers(page) == running, "switching to manual must not jump to an old slider value"
+
+
+def test_raising_the_worker_target_keeps_workers_that_were_shutting_down(open_page):
+    page, _ = open_page(FLOW, reduced_motion="reduce")
+    page.locator("#flow").scroll_into_view_if_needed()
+    page.click('[data-workload="screen"]')
+    page.uncheck("#autoScale")
+    page.locator("#workers").fill("8")
     page.locator("#workers").fill("1")
-    page.wait_for_timeout(6000)
-    lam = page.eval_on_selector('#flow .node[data-step="4"] .node-bg', "r => ({x: +r.getAttribute('x'), y: +r.getAttribute('y'),"
-                                " w: +r.getAttribute('width'), h: +r.getAttribute('height')})")
-    first = _flow_packets(page)
-    page.wait_for_timeout(400)
-    second = _flow_packets(page)
-    parked = [p for p in first if p in second
-              and lam["x"] <= p["x"] <= lam["x"] + lam["w"] and lam["y"] <= p["y"] <= lam["y"] + lam["h"]]
-    assert parked == [], "queued packets should not pile up over the Lambda stage"
-    assert int(page.inner_text("#queueOut")) > 0, "one worker should leave a visible backlog"
+    page.locator("#workers").fill("8")
+    assert page.locator("#flow .box.draining").count() == 0
+    assert page.locator("#flow .box.off").count() == 0
 
 
-def test_pipeline_counter_not_inflated_by_resizing(open_page):
-    page, _ = open_page()
+def test_flow_keeps_running_while_only_its_controls_and_table_are_on_screen(open_page):
+    page, _ = open_page(FLOW, **PHONE, reduced_motion="no-preference")
+    page.click('[data-workload="screen"]')
+    page.evaluate("document.querySelector('.table-wrap').scrollIntoView({block: 'start', behavior: 'instant'})")
+    page.wait_for_timeout(100)
+    svg = page.locator("#flow").bounding_box()
+    assert svg["y"] + svg["height"] < 0, "the diagram is scrolled out of view"
+    wait_until_greater(page, "#doneOut", number(page, "#doneOut"), timeout_ms=8000)
+
+
+def test_results_reach_dynamodb_and_every_output(open_page):
+    page, _ = open_page(FLOW, reduced_motion="no-preference")
     page.locator("#flow").scroll_into_view_if_needed()
-    before = page.inner_text("#doneOut")
-    for width in (600, 1440, 600, 1440, 600, 1440):
+    stored = number(page, "#storedOut")
+    page.click('[data-workload="screen"]')
+    wait_until_greater(page, "#storedOut", stored + 3, timeout_ms=15000)
+    wait_until_greater(page, "#predOut", 0, timeout_ms=15000)
+    assert number(page, "#alertOut") >= 1
+    rows = page.locator("#featureRows tr")
+    assert 1 <= rows.count() <= 5
+    cells = rows.first.locator("td").all_inner_texts()
+    assert len(cells) == 6 and cells[2] in js("en")["flow"]["phases"] and cells[5] in ("Pass", "Flag")
+    bars = page.eval_on_selector_all('#flow g[data-key="dash"] rect:not(.node-bg)', "rs => rs.map(r => +r.getAttribute('height'))")
+    assert len(bars) == 4 and max(bars) > 0, "the dashboard chart reflects the stored rows"
+    packets = page.eval_on_selector_all("#flow rect[class^='pk-']", "rs => rs.filter(r => r.getAttribute('visibility') !== 'hidden').map(r => r.getAttribute('class'))")
+    assert {"pk-pixel", "pk-row"} <= set(packets)
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_manual_workers_follow_the_slider(open_page, lang):
+    page, _ = open_page(page_file("cell-to-cloud", lang), reduced_motion="no-preference")
+    page.locator("#flow").scroll_into_view_if_needed()
+    page.uncheck("#autoScale")
+    assert not page.is_disabled("#workers")
+    flow = js(lang)["flow"]
+    for value in (1, 8, 2):
+        page.locator("#workers").fill(str(value))
+        expected = fmt(flow["worker1"] if value == 1 else flow["workerN"], n=value)
+        assert page.get_attribute("#workers", "aria-valuetext") == expected
+        poll(lambda: page.inner_text("#workersOut") == expected, 8000, page=page)
+    page.check("#autoScale")
+    assert page.is_disabled("#workers")
+
+
+def test_flow_respects_reduced_motion_but_controls_still_work(open_page):
+    page, _ = open_page(FLOW, reduced_motion="reduce")
+    page.locator("#flow").scroll_into_view_if_needed()
+    assert page.inner_text("#flowToggle") == js("en")["flow"]["play"]
+    assert page.locator("#flow rect[class^='pk-']").count() > 0, "the still frame shows data in transit"
+    before = page.inner_text("#flowStats")
+    page.wait_for_timeout(1200)
+    assert page.inner_text("#flowStats") == before
+    page.click('[data-workload="screen"]')
+    assert number(page, "#queueOut") > 0, "a control change shows its effect as a new still frame"
+    after = page.inner_text("#flowStats")
+    page.wait_for_timeout(1000)
+    assert page.inner_text("#flowStats") == after
+    page.uncheck("#autoScale")
+    for value in (8, 1):
+        page.locator("#workers").fill(str(value))
+        assert page.locator("#flow .box.starting").count() == 0, "new workers finish booting in the still frame"
+        assert page.inner_text("#workersOut") == page.get_attribute("#workers", "aria-valuetext")
+        assert page.locator("#flow .box:not(.off):not(.draining)").count() == value
+
+
+def test_flow_counters_not_changed_by_resizing(open_page):
+    page, _ = open_page(FLOW)
+    page.locator("#flow").scroll_into_view_if_needed()
+    before = page.inner_text("#flowStats")
+    for width in (600, 1440, 600, 1440, 390, 1920):
         page.set_viewport_size({"width": width, "height": 900})
         page.wait_for_timeout(80)
-    assert page.inner_text("#doneOut") == before
+    assert page.inner_text("#flowStats") == before
+    assert page.get_attribute("#flow", "viewBox") == "0 0 1074 330"
 
 
-def test_animations_stop_when_reduced_motion_is_switched_on(open_page):
-    page, _ = open_page(reduced_motion="no-preference")
+def test_animation_stops_when_reduced_motion_is_switched_on(open_page):
+    page, _ = open_page(FLOW, reduced_motion="no-preference")
     page.locator("#flow").scroll_into_view_if_needed()
-    assert page.inner_text("#flowToggle") == "Pause animation"
+    assert page.inner_text("#flowToggle") == js("en")["flow"]["pause"]
     page.emulate_media(reduced_motion="reduce")
     page.wait_for_timeout(100)
-    assert page.inner_text("#flowToggle") == "Play animation"
-    before = page.inner_text("#doneOut")
+    assert page.inner_text("#flowToggle") == js("en")["flow"]["play"]
+    before = page.inner_text("#flowStats")
     page.wait_for_timeout(1200)
-    assert page.inner_text("#doneOut") == before
+    assert page.inner_text("#flowStats") == before
+
+
+def test_flow_steps_highlight_matching_diagram_stages(open_page):
+    page, _ = open_page(FLOW)
+    page.hover('#flowSteps li[data-step="8"]')
+    active = page.eval_on_selector_all("#flow .node.is-active", "ns => ns.map(n => n.getAttribute('data-key'))")
+    assert sorted(active) == ["auto", "dash", "ml", "render"]
+    page.hover('#flowSteps li[data-step="4"]')
+    active = page.eval_on_selector_all("#flow .node.is-active", "ns => ns.map(n => n.getAttribute('data-key'))")
+    assert sorted(active) == ["lambda", "sqs"]
+    page.mouse.move(0, 0)
+    assert page.locator("#flow .node.is-active").count() == 0
+
+
+def test_flow_is_translated_on_the_german_page(open_page):
+    page, _ = open_page("de/cell-to-cloud.html")
+    flow = js("de")["flow"]
+    labels = page.eval_on_selector_all("#flow text.label", "ts => ts.map(t => t.textContent)")
+    assert flow["nodes"]["auto"][0] in labels and flow["nodes"]["sqs"][0] in labels
+    assert "Worker" in page.inner_text("#workersOut")
+    qc = set(page.locator("#featureRows td:last-child").all_inner_texts())
+    assert qc and qc <= {flow["pass"], flow["flag"]}
+    assert re.search(r"\d,\d", " ".join(page.locator("#featureRows td:nth-child(4)").all_inner_texts())), "German decimal comma"
 
 
 # ---------- Accessibility ----------
@@ -402,7 +735,7 @@ def _contrast(page, fg_css, bg_css):
 
 
 def test_search_field_boundary_and_focus_are_visible(open_page):
-    page, _ = open_page()
+    page, _ = open_page("publications.html")
     border = page.evaluate("getComputedStyle(document.getElementById('pubSearch')).borderTopColor")
     page_bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
     assert _contrast(page, border, page_bg) >= 3, "text field outline needs 3:1 (WCAG 1.4.11)"
@@ -418,33 +751,48 @@ def _axe_violations(page):
     return [(v["id"], v["impact"], [n["target"] for n in v["nodes"]][:3]) for v in results.response["violations"]]
 
 
-@pytest.mark.parametrize("size", [{"width": 1440, "height": 900}, PHONE], ids=["desktop", "phone"])
-def test_accessibility_axe(open_page, size):
+@pytest.mark.parametrize("key", ALL_PAGES, ids=PAGE_IDS)
+def test_accessibility_axe_desktop(open_page, key):
     # bypass_csp only lets the axe-core test script run; the page itself is unchanged.
-    page, _ = open_page(**size, bypass_csp=True)
+    page, _ = open_page(page_file(*key), **DESKTOP, bypass_csp=True)
+    assert _axe_violations(page) == []
+
+
+@pytest.mark.parametrize("key", [("index", "en"), ("experience", "de"), ("cell-to-cloud", "en"), ("cell-to-cloud", "de"), ("cv", "de")],
+                         ids=["index", "de/experience", "cell-to-cloud", "de/cell-to-cloud", "de/cv"])
+def test_accessibility_axe_phone(open_page, key):
+    page, _ = open_page(page_file(*key), **PHONE, bypass_csp=True)
     assert _axe_violations(page) == []
 
 
 def test_accessibility_axe_with_menu_open_and_details_expanded(open_page):
-    page, _ = open_page(**PHONE, bypass_csp=True)
+    page, _ = open_page("experience.html", **PHONE, bypass_csp=True)
     page.click("#menuBtn")
     page.click(".toggle")
     assert _axe_violations(page) == []
 
 
-def test_keyboard_users_can_reach_every_control(open_page):
-    page, _ = open_page()
+def test_accessibility_axe_with_manual_workers_and_burst(open_page):
+    page, _ = open_page(FLOW, **DESKTOP, bypass_csp=True)
+    page.uncheck("#autoScale")
+    page.click('[data-workload="screen"]')
+    assert _axe_violations(page) == []
+
+
+@pytest.mark.parametrize("path", ["index.html", "cell-to-cloud.html", "de/experience.html", "de/publications.html"])
+def test_keyboard_users_can_reach_every_control(open_page, path):
+    page, _ = open_page(path)
     expected = set(page.eval_on_selector_all(
-        "a[href], button, input",
+        "a[href], button, input, [tabindex='0']",
         "els => els.filter(e => e.offsetParent !== null && !e.disabled && e.tabIndex >= 0"
         " && getComputedStyle(e).visibility !== 'hidden').map(e => e.id || e.outerHTML.slice(0, 160))",
     ))
     reached = set()
-    for _ in range(len(expected) + 10):
+    for _ in range(len(expected) + 15):
         page.keyboard.press("Tab")
         key = page.evaluate(
             "(() => { const e = document.activeElement;"
-            " return e.matches('a[href], button, input') ? (e.id || e.outerHTML.slice(0, 160)) : null; })()"
+            " return e.matches('a[href], button, input, [tabindex=\"0\"]') ? (e.id || e.outerHTML.slice(0, 160)) : null; })()"
         )
         if key:
             reached.add(key)
@@ -454,18 +802,25 @@ def test_keyboard_users_can_reach_every_control(open_page):
 
 # ---------- Progressive enhancement ----------
 
-def test_page_is_complete_without_javascript(open_page):
-    page, probe = open_page(**PHONE, java_script_enabled=False)
+@pytest.mark.parametrize("lang", LANGS)
+def test_pages_are_complete_without_javascript(open_page, lang):
+    page, probe = open_page(page_file("experience", lang), **PHONE, java_script_enabled=False)
     assert probe.errors == []
     assert page.is_visible("#site-nav"), "navigation must be usable without JavaScript"
     assert page.evaluate("getComputedStyle(document.querySelector('header.side')).position") == "static"
-    page.click('#site-nav a[href="#publications"]')
+    page.click('.on-page a[href="#certifications"]')
     page.wait_for_timeout(100)
     header = page.locator("header.side").bounding_box()
-    heading = page.locator("#pub-h").bounding_box()
+    heading = page.locator("#cert-h").bounding_box()
     assert heading["y"] >= 0 and heading["y"] >= header["y"] + header["height"], "heading covered by the header"
     assert page.locator("#phd-list li.extra").first.is_visible()
-    assert visible_count(page, ".pub") == page.locator(".pub").count()
-    for hidden in (".toggle", ".js-hint", ".filters", ".pub-tools", "#copyEmail", ".flow-card", ".cell-card", "#menuBtn"):
+    for hidden in (".toggle", ".js-hint", "#menuBtn", "#toTop"):
         assert not page.is_visible(hidden), hidden
-    assert re.search(r"william\.okafornta@gmail\.com", page.inner_text("#contact"))
+
+
+def test_cell_to_cloud_without_javascript_shows_the_steps(open_page):
+    page, probe = open_page(FLOW, java_script_enabled=False)
+    assert probe.errors == []
+    assert not page.is_visible(".flow-card")
+    assert page.is_visible(".nojs-note"), "the empty 'See it run' section explains itself"
+    assert visible_count(page, "#flowSteps li") == 8 and page.is_visible(".why")

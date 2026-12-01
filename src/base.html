@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+{% set meta = s.pages[page] %}
+<html lang="{{ s.html_lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>{{ meta.title }}</title>
+<meta name="description" content="{{ meta.description }}">
+<meta name="author" content="Chukwuebuka William Okafornta">
+<meta name="theme-color" content="#EAF2EF">
+<meta name="format-detection" content="telephone=no">
+{% if site_url %}
+<link rel="canonical" href="{{ absolute(page, lang) }}">
+<link rel="alternate" hreflang="en" href="{{ absolute(page, 'en') }}">
+<link rel="alternate" hreflang="de" href="{{ absolute(page, 'de') }}">
+<link rel="alternate" hreflang="x-default" href="{{ absolute(page, 'en') }}">
+<meta property="og:url" content="{{ absolute(page, lang) }}">
+<meta property="og:image" content="{{ site_url }}assets/img/portrait.jpg">
+{% endif %}
+<meta property="og:type" content="{{ 'profile' if page == 'index' else 'website' }}">
+<meta property="og:locale" content="{{ s.og_locale }}">
+<meta property="og:locale:alternate" content="{{ s_other.og_locale }}">
+<meta property="og:title" content="{{ meta.title }}">
+<meta property="og:description" content="{{ meta.description }}">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="{{ asset('img/favicon.svg') }}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{ asset('img/apple-touch-icon.png') }}">
+<link rel="stylesheet" href="{{ asset('css/site.css') }}">
+<noscript><link rel="stylesheet" href="{{ asset('css/noscript.css') }}"></noscript>
+<script src="{{ asset('js/site.js') }}" defer></script>
+<script type="application/json" id="ui-strings">{{ s.js | tojson }}</script>
+{% block head %}{% endblock %}
+</head>
+<body class="page-{{ page }}">
+<a class="skip" href="#content">{{ s.skip }}</a>
+
+<header class="side" aria-label="{{ s.header_label }}">
+  <img class="portrait" src="{{ asset('img/portrait.jpg') }}" alt="{{ s.portrait_alt }}" width="360" height="360" decoding="async">
+  <div class="id">
+    <p class="name"><a href="{{ href('index') }}">Dr. Chukwuebuka William Okafornta</a></p>
+    <p class="role"{% if s.role_lang %} lang="{{ s.role_lang }}"{% endif %}>{{ s.role }}</p>
+    <p class="loc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>{{ s.location }}</p>
+    <p class="status"><span class="dot" aria-hidden="true"></span>{{ s.status }}</p>
+  </div>
+  <nav class="lang-switch" aria-label="{{ s.lang_label }} / {{ s_other.lang_label }}">
+    <a href="{{ href(page, 'en') }}" hreflang="en" lang="en"{% if lang == 'en' %} aria-current="true"{% endif %}>EN<span class="sr-only"> English</span></a>
+    <span class="sep" aria-hidden="true">|</span>
+    <a href="{{ href(page, 'de') }}" hreflang="de" lang="de"{% if lang == 'de' %} aria-current="true"{% endif %}>DE<span class="sr-only"> Deutsch</span></a>
+  </nav>
+  <button class="btn small menu-btn" type="button" id="menuBtn" aria-expanded="false" aria-controls="site-nav">{{ s.menu }}</button>
+  <nav id="site-nav" aria-label="{{ s.nav_label }}">
+    <ul>
+      {% for p in pages %}
+      <li><a href="{{ href(p) }}"{% if p == page %} aria-current="page"{% endif %}>{{ s.pages[p].nav }}</a></li>
+      {% endfor %}
+    </ul>
+  </nav>
+  <ul class="links" aria-label="{{ s.links_label }}">
+    <li><a class="icon-link" href="mailto:william.okafornta@gmail.com"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>{{ s.email }}</a></li>
+    <li><a class="icon-link" href="https://www.linkedin.com/in/chukwuebuka-william-okafornta-ph-d-b6a5578b/" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9h4v12H3zM9 9h3.8v1.7h.1c.5-1 1.8-2 3.8-2 4 0 4.8 2.6 4.8 6V21h-4v-5.6c0-1.3 0-3-1.9-3s-2.1 1.4-2.1 2.9V21H9z"/></svg>LinkedIn<span class="sr-only">{{ s.new_tab }}</span></a></li>
+    <li><a class="icon-link" href="https://github.com/cwilliamOkafornta" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.6-1.4-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg>GitHub<span class="sr-only">{{ s.new_tab }}</span></a></li>
+    <li><a class="icon-link" href="https://orcid.org/0000-0001-8094-1254" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM8.3 17.3H6.9V8.2h1.4zM7.6 7.3a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zm3.4 10V8.2h3.4c3.3 0 4.7 2.3 4.7 4.6 0 2.5-1.9 4.6-4.7 4.6zm1.4-1.3h1.9c2.7 0 3.3-2 3.3-3.3 0-2.1-1.3-3.3-3.4-3.3h-1.8z"/></svg>ORCID<span class="sr-only">{{ s.new_tab }}</span></a></li>
+  </ul>
+  <div class="side-actions">
+    <a class="btn" href="{{ href('cv') }}"{% if page == 'cv' %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>{{ s.cv_button }}</a>
+  </div>
+</header>
+
+<main id="content" tabindex="-1">
+<div class="wrap">
+{% block content %}{% endblock %}
+</div>
+</main>
+
+<footer class="site-footer">
+  <p>© <span id="year">2026</span> Chukwuebuka William Okafornta · {{ s.footer_updated }}</p>
+  <p>{{ s.footer_privacy }}</p>
+</footer>
+
+<button class="to-top" id="toTop" type="button" aria-label="{{ s.to_top }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true" focusable="false"><path d="m6 15 6-6 6 6"/></svg></button>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

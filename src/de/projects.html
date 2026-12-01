@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="page-head">
+    <h1>Projekte</h1>
+    <p class="lead">Software, die ich entwickelt und veröffentlicht habe: von Werkzeugen für die biologische Bildanalyse über eine in der Cloud gehostete Daten-App bis zur Infrastruktur hinter dieser Website.</p>
+  </div>
+
+  <!-- Softwareprojekte -->
+  <section id="software" aria-labelledby="software-h">
+    <div class="sec-head"><h2 id="software-h">Softwareprojekte</h2>{{ m.ext("https://github.com/cwilliamOkafornta?tab=repositories", "Alle Repositories auf GitHub", cls="sec-note") }}</div>
+    {% include "de/_projects.html" %}
+  </section>
+
+  <!-- Konzeptentwurf -->
+  <section id="concept" aria-labelledby="concept-h">
+    <div class="sec-head"><h2 id="concept-h">Konzeptentwurf</h2></div>
+    <article class="concept-card">
+      <h3>Von der Zelle in die Cloud</h3>
+      <p>Eine vorgeschlagene AWS-Architektur, um biologische Bilddaten ohne eigene Server parallel zu verarbeiten: sicherer Upload, eine Job-Warteschlange, automatisch skalierende Container, eine verschlüsselte Ergebnisdatenbank sowie Ausgaben für Dashboards, Machine Learning, Automatisierung und 3D-Rendering. Eine interaktive Animation zeigt, wie das System auf unterschiedliche Arbeitslasten reagiert.</p>
+      <p><a class="btn" href="{{ href('cell-to-cloud') }}">Zum Entwurf</a></p>
+    </article>
+  </section>
+{% endblock %}

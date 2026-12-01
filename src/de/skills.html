@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="page-head">
+    <h1>Kompetenzen und Fähigkeiten</h1>
+    <p class="lead">Zu jedem Bereich steht, wo ich die Kompetenz eingesetzt habe, sodass Sie sie mit meinen Positionen, Projekten und Publikationen abgleichen können.</p>
+  </div>
+
+  <!-- Kompetenzbereiche -->
+  <section id="skill-groups" aria-labelledby="skills-h">
+    <div class="sec-head"><h2 id="skills-h">Kompetenzbereiche</h2><p class="sec-note" id="skillCount" aria-live="polite">Alle 14 Kompetenzbereiche</p></div>
+    <div class="filters" role="group" aria-label="Kompetenzen nach Bereich filtern">
+      <button class="chip" type="button" data-filter="all" aria-pressed="true">Alle</button>
+      <button class="chip" type="button" data-filter="data" aria-pressed="false">Data- und Cloud-Engineering</button>
+      <button class="chip" type="button" data-filter="code" aria-pressed="false">Programmierung und KI</button>
+      <button class="chip" type="button" data-filter="science" aria-pressed="false">Computational Biology</button>
+      <button class="chip" type="button" data-filter="lab" aria-pressed="false">Laborpraxis</button>
+      <button class="chip" type="button" data-filter="people" aria-pressed="false">Führung und Kommunikation</button>
+    </div>
+    {% include "de/_skills.html" %}
+  </section>
+{% endblock %}

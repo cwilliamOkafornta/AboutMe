@@ -32,6 +32,11 @@ originals/
 *.arw
 *.dng
 
+# ---- Data exports (LinkedIn and similar exports hold messages, contacts and logins) ----
+*LinkedInDataExport*
+*.zip
+*.csv
+
 # ---- Drafts and backups ----
 drafts/
 *.bak
@@ -48,6 +53,9 @@ drafts/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# ---- Build output (scripts/build.py) ----
+dist/
 
 # ---- Python and test output ----
 __pycache__/

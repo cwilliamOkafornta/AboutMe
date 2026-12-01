@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="page-head">
+    <h1>Lebenslauf</h1>
+    <p class="lead">Mein vollständiger Lebenslauf auf einer Seite. Über die Schaltfläche können Sie ihn drucken oder als PDF speichern.</p>
+    <p class="cv-actions"><button class="btn solid" id="printBtn" type="button">Drucken oder als PDF speichern</button></p>
+  </div>
+
+  <div class="cv-head">
+    <p class="cv-name">Dr. Chukwuebuka William Okafornta</p>
+    <p>Cloud Data Engineer &amp; Computational Biologist · Dresden, Deutschland · <a href="mailto:william.okafornta@gmail.com">william.okafornta@gmail.com</a></p>
+    <p>linkedin.com/in/chukwuebuka-william-okafornta-ph-d-b6a5578b · github.com/cwilliamOkafornta · orcid.org/0000-0001-8094-1254</p>
+  </div>
+
+  <!-- Profil -->
+  <section id="cv-profile" aria-labelledby="cv-profile-h">
+    <h2 id="cv-profile-h">Profil</h2>
+    <p class="intro">Cloud Data Engineer und Methodenverantwortlicher für Datenanalysen mit Promotion in Zellbiologie (TU Dresden) und über 7 Jahren computergestützter Forschung. Entwickelt reproduzierbare Python-ETL- und Parallelverarbeitungs-Pipelines, containerisierte Werkzeuge und Datenmodelle für große wissenschaftliche Datenmengen; Weiterbildung in AWS-Rechen-, Speicher- und Netzwerkdiensten, Sicherheit, SysOps und Entwicklerwerkzeugen. Koordiniert internationale, interdisziplinäre Teams und hat auf über 10 internationalen Konferenzen vorgetragen. Offen für Positionen in Data Engineering, Cloud Engineering und Computational Biology.</p>
+    <ul class="facts" aria-label="Zentrale Ergebnisse">
+      <li><strong>~5 TB</strong>biologische Bilddaten, verarbeitet von einer automatisierten Pipeline</li>
+      <li><strong>~3,8 Millionen</strong>Mikroskopiebilder analysiert</li>
+      <li><strong>40 % kürzer</strong>Pipeline-Laufzeit nach der Optimierung</li>
+      <li><strong>5 Fachartikel</strong>begutachtet, darunter Nature Communications als Erstautor</li>
+    </ul>
+  </section>
+
+  <!-- Berufserfahrung -->
+  <section id="cv-experience" aria-labelledby="cv-experience-h">
+    <h2 id="cv-experience-h">Berufserfahrung</h2>
+    {% include "de/_roles.html" %}
+  </section>
+
+  <!-- Frühere Tätigkeiten -->
+  <section id="cv-earlier" aria-labelledby="cv-earlier-h">
+    <h2 id="cv-earlier-h">Frühere Tätigkeiten</h2>
+    {% include "de/_earlier.html" %}
+  </section>
+
+  <!-- Ausbildung -->
+  <section id="cv-education" aria-labelledby="cv-education-h">
+    <h2 id="cv-education-h">Ausbildung</h2>
+    {% include "de/_education.html" %}
+  </section>
+
+  <!-- Zertifikate -->
+  <section id="cv-certs" aria-labelledby="cv-certs-h">
+    <h2 id="cv-certs-h">Zertifikate und Weiterbildung</h2>
+    {% include "de/_certs.html" %}
+  </section>
+
+  <!-- Kompetenzen -->
+  <section id="cv-skills" aria-labelledby="cv-skills-h">
+    <h2 id="cv-skills-h">Kompetenzen</h2>
+    {% include "de/_skills.html" %}
+  </section>
+
+  <!-- Projekte -->
+  <section id="cv-projects" aria-labelledby="cv-projects-h">
+    <h2 id="cv-projects-h">Projekte</h2>
+    {% include "de/_projects.html" %}
+  </section>
+
+  <!-- Publikationen -->
+  <section id="cv-pubs" aria-labelledby="cv-pubs-h">
+    <h2 id="cv-pubs-h">Publikationen</h2>
+    {% include "de/_publications.html" %}
+  </section>
+
+  <!-- Sprachen -->
+  <section id="cv-languages" aria-labelledby="cv-languages-h">
+    <h2 id="cv-languages-h">Sprachen</h2>
+    {% include "de/_languages.html" %}
+  </section>
+
+  <!-- Engagement -->
+  <section id="cv-outreach" aria-labelledby="cv-outreach-h">
+    <h2 id="cv-outreach-h">Über das Labor hinaus</h2>
+    {% include "de/_outreach.html" %}
+  </section>
+{% endblock %}

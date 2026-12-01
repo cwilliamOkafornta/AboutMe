@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="page-head">
+    <p class="eyebrow">Konzeptentwurf · kein produktiv betriebenes System</p>
+    <h1>Von der Zelle in die Cloud</h1>
+    <p class="lead">Ein vereinfachter Vorschlag als Alternative zur Verarbeitung biologischer Bilddaten auf eigener Infrastruktur. Die Mikroskopiedaten gelangen sicher vom Labor zu AWS, wo so viele Worker, wie die Arbeitslast erfordert, sie parallel verarbeiten. Die extrahierten Messwerte werden in einer verschlüsselten Datenbank gespeichert und fließen weiter in Dashboards, Machine Learning, automatische Alarme und 3D-Rendering, ganz ohne lokale Server, die beschafft und gewartet werden müssen, und ohne Wartezeiten auf freie Rechenkapazität.</p>
+  </div>
+
+  <!-- Diagramm -->
+  <section id="diagram" aria-labelledby="diagram-h">
+    <div class="sec-head"><h2 id="diagram-h">Das Modell in Aktion</h2><p class="sec-note">Simulierte Arbeitslast und Daten.</p></div>
+    <p class="nojs-note">Die Animation benötigt JavaScript. Die acht Schritte unten beschreiben denselben Ablauf.</p>
+    <figure class="flow-card">
+      <svg id="flow" class="flow" viewBox="0 0 1074 330" role="img" aria-label="Animiertes Diagramm eines vorgeschlagenen Cloud-Verarbeitungsmodells. Bilder eines Labormikroskops werden in OME-Zarr umgewandelt, nach Amazon S3 hochgeladen, von AWS Lambda geprüft und in Amazon SQS eingereiht. Automatisch skalierende Docker-Worker in einem privaten VPC verarbeiten sie parallel und extrahieren eine Merkmalstabelle, die in Amazon DynamoDB gespeichert wird und weiter in Dashboards, Machine-Learning-Modelle, automatische Alarme und 3D-Rendering fließt."></svg>
+      <div class="flow-panel">
+        <div class="flow-controls">
+          <button class="btn small" id="flowToggle" type="button">Animation anhalten</button>
+          <div class="seg" role="group" aria-label="Arbeitslast">
+            <button class="chip" type="button" data-workload="daily" aria-pressed="true">Tagesbetrieb</button>
+            <button class="chip" type="button" data-workload="screen" aria-pressed="false">Großes Screening</button>
+          </div>
+          <label class="check" for="autoScale"><input type="checkbox" id="autoScale" checked> Worker automatisch skalieren</label>
+          <label class="workers" for="workers">Worker <input type="range" id="workers" min="1" max="8" value="3" disabled aria-describedby="flowHint"></label>
+        </div>
+        <p class="flow-stats" id="flowStats"><span id="workersOut">0 Worker</span> · Warteschlange <span id="queueOut">0</span> · verarbeitete Bilder <span id="doneOut">0</span> · gespeicherte Zeilen <span id="storedOut">0</span> · Vorhersagen <span id="predOut">0</span> · Alarme <span id="alertOut">0</span></p>
+      </div>
+      <div class="table-wrap" role="region" aria-labelledby="featureCaption" tabindex="0">
+        <table class="feature-table">
+          <caption id="featureCaption">Neueste Zeilen in DynamoDB (simuliert)</caption>
+          <thead><tr><th scope="col">Bild</th><th scope="col">Zelle</th><th scope="col">Phase</th><th scope="col">Spindel (µm)</th><th scope="col">Fläche (µm²)</th><th scope="col">QK</th></tr></thead>
+          <tbody id="featureRows"></tbody>
+        </table>
+      </div>
+      <figcaption class="cell-caption" id="flowHint">Wechseln Sie zwischen einem gleichmäßigen Tagesbetrieb und einer Lastspitze durch ein großes Screening-Experiment. Bei aktivierter automatischer Skalierung starten Worker, sobald die Warteschlange wächst, und fahren herunter, wenn sie leer ist; schalten Sie die Skalierung aus, um die Anzahl der Worker selbst festzulegen. Vereinfachte Darstellung mit simulierten Daten.</figcaption>
+    </figure>
+  </section>
+
+  <!-- Schritte -->
+  <section id="how" aria-labelledby="how-h">
+    <div class="sec-head"><h2 id="how-h">So funktioniert es</h2><p class="sec-note">Acht Schritte vom Mikroskop zur Entscheidung.</p></div>
+    <ol class="flow-steps" id="flowSteps">
+      <li data-step="1"><span class="step-n" aria-hidden="true">1</span><div><h3>Aufnahme</h3><p>Mikroskope erfassen Zellen als mehrdimensionale Bildstapel (x, y, z, Zeit, Kanal) mit Gerätemetadaten.</p><p class="step-tools">Lattice-Light-Sheet · Konfokal · TEM</p></div></li>
+      <li data-step="2"><span class="step-n" aria-hidden="true">2</span><div><h3>Umwandeln</h3><p>Rohdateien werden in OME-Zarr umgewandelt, ein offenes, cloudfreundliches Bildformat, und mit ihren Metadaten verknüpft, bevor sie das Labor verlassen.</p><p class="step-tools">bioformats2raw · OME-Zarr · Python</p></div></li>
+      <li data-step="3"><span class="step-n" aria-hidden="true">3</span><div><h3>Hochladen</h3><p>Die Bilder gelangen über eine verschlüsselte Verbindung in einen versionierten S3-Bucket in der EU. Lebenszyklusregeln verschieben ältere Rohdaten in kostengünstigen Archivspeicher.</p><p class="step-tools">Amazon S3 · AWS DataSync · S3 Glacier</p></div></li>
+      <li data-step="4"><span class="step-n" aria-hidden="true">4</span><div><h3>Prüfen und einreihen</h3><p>Jeder Upload löst eine Funktion aus, die die Dateien prüft, ihre Metadaten erfasst und einen Verarbeitungsjob in eine Warteschlange stellt, wo er sicher wartet, bis ein Worker frei ist.</p><p class="step-tools">AWS Lambda · Amazon SQS</p></div></li>
+      <li data-step="5"><span class="step-n" aria-hidden="true">5</span><div><h3>Parallel verarbeiten</h3><p>Containerisierte Python-Jobs segmentieren, verfolgen und vermessen Zellen in einem privaten Netzwerk. Worker starten, wenn die Warteschlange wächst, und stoppen, wenn sie leer ist.</p><p class="step-tools">Docker · AWS Batch · EC2 Spot · VPC</p></div></li>
+      <li data-step="6"><span class="step-n" aria-hidden="true">6</span><div><h3>Merkmale extrahieren</h3><p>Aus jedem Bild entstehen Messwertzeilen pro Zelle, etwa Mitosephase, Spindellänge, Zellfläche und ein Qualitätskennzeichen. Vollständige Tabellen werden zusätzlich als Parquet in S3 gespeichert.</p><p class="step-tools">scikit-image · Pandas · Parquet</p></div></li>
+      <li data-step="7"><span class="step-n" aria-hidden="true">7</span><div><h3>Sicher speichern</h3><p>Die Ergebnisse werden in DynamoDB geschrieben, mit AWS KMS verschlüsselt, per Point-in-Time-Recovery gesichert und mit rollenbasiert eingeschränktem Zugriff versehen.</p><p class="step-tools">Amazon DynamoDB · KMS · IAM</p></div></li>
+      <li data-step="8"><span class="step-n" aria-hidden="true">8</span><div><h3>Daten nutzen</h3><p>Dashboards für Forschende, Modelltraining und Vorhersagen, automatische Alarme, wenn ein Lauf abgeschlossen ist oder eine Qualitätsprüfung nicht besteht, sowie 3D-Rendering segmentierter Zellen.</p><p class="step-tools">QuickSight · Athena · SageMaker · DynamoDB Streams · SNS</p></div></li>
+    </ol>
+  </section>
+
+  <!-- Begründung -->
+  <section id="why" aria-labelledby="why-h">
+    <div class="sec-head"><h2 id="why-h">Warum dieser Entwurf</h2></div>
+    <ul class="why">
+      <li><strong>Die Daten bleiben in der EU.</strong> Speicherung und Verarbeitung laufen in der Region Frankfurt (eu-central-1), was die Anforderungen der DSGVO an Forschungs- und Gesundheitsdaten unterstützt.</li>
+      <li><strong>Keine Hardware kaufen oder warten.</strong> Rechenkapazität wird sekundengenau gemietet, statt auf einen gemeinsam genutzten internen Cluster zu warten.</li>
+      <li><strong>Kosten nur während der Verarbeitung.</strong> Die Worker skalieren auf null herunter, wenn die Warteschlange leer ist, und Spot-Kapazität senkt die Kosten großer Batch-Läufe.</li>
+      <li><strong>Der passende Speicher für jede Aufgabe.</strong> DynamoDB liefert schnelle Abfragen für Apps und Automatisierung; dieselben Tabellen als Parquet in S3 speisen umfangreiche Analysen in Athena und das Modelltraining in SageMaker.</li>
+      <li><strong>Standardmäßig sicher.</strong> Verschlüsselung im Ruhezustand und bei der Übertragung, ein privates Netzwerk für die Worker und Zugriff nach dem Least-Privilege-Prinzip für jeden Dienst.</li>
+      <li><strong>Reproduzierbar und prüfbar.</strong> Versionierte Rohdaten, versionierte Container und CloudTrail-Logs machen jedes Ergebnis bis zu seinen Eingangsdaten nachvollziehbar.</li>
+    </ul>
+    <p class="scale-note">Zur Einordnung: Meine Pipeline aus der Promotion hat rund 5 TB (3,8 Millionen Bilder) auf hauseigener Hardware verarbeitet. Dieser Vorschlag zeigt, wie eine Arbeitslast dieser Größe stattdessen auf AWS laufen könnte.</p>
+  </section>
+{% endblock %}

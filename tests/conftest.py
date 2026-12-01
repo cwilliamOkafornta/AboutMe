@@ -1,18 +1,38 @@
-"""Shared fixtures: a local server that behaves like the CloudFront deployment,
-and Playwright helpers that record every console error, failed request and
-Content-Security-Policy violation on a page."""
+"""Shared fixtures: the site is built once into a temporary folder and served
+by a local server that behaves like the CloudFront deployment (security
+headers, folder URLs, 404 page). Playwright helpers record every console
+error, failed request and Content-Security-Policy violation on a page."""
 
 import functools
 import http.server
+import json
 import re
+import sys
 import threading
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-PAGE = "index.html"
+SRC = ROOT / "src"
 TEMPLATE = ROOT / "infra" / "cloudfront-s3-site.yaml"
+sys.path.insert(0, str(ROOT / "scripts"))
+import build  # noqa: E402  (the site's own build script)
+
+PAGES = build.PAGES
+LANGS = build.LANGS
+STRINGS = json.loads((SRC / "strings.json").read_text(encoding="utf-8"))
+TEST_SITE_URL = "https://cv.okafornta.test/"
+
+
+def page_file(page: str, lang: str) -> str:
+    """Path of a built page relative to the site root, e.g. 'de/skills.html'."""
+    rel = build.page_path(page, lang)
+    return rel + "index.html" if rel in ("", "de/") else rel
+
+
+ALL_PAGES = [(page, lang) for lang in LANGS for page in PAGES]
+PAGE_IDS = [page_file(p, lang) for p, lang in ALL_PAGES]
 
 
 def production_csp() -> str:
@@ -22,9 +42,22 @@ def production_csp() -> str:
     return match.group(1)
 
 
+@pytest.fixture(scope="session")
+def site(tmp_path_factory):
+    """The site exactly as a local build produces it (no public URL)."""
+    return build.build(tmp_path_factory.mktemp("site") / "dist")
+
+
+@pytest.fixture(scope="session")
+def site_with_url(tmp_path_factory):
+    """The site as deploy.sh builds it, with canonical links and a sitemap."""
+    return build.build(tmp_path_factory.mktemp("site-url") / "dist", TEST_SITE_URL)
+
+
 class CloudFrontLikeHandler(http.server.SimpleHTTPRequestHandler):
-    """Static handler with the production security headers, a default root
-    object and S3/CloudFront-style 404 handling (no directory listings)."""
+    """Static handler with the production security headers, the same folder
+    handling as the CloudFront Function in the template, and S3/CloudFront-style
+    404 handling (no directory listings)."""
 
     extensions_map = {
         **http.server.SimpleHTTPRequestHandler.extensions_map,
@@ -33,6 +66,7 @@ class CloudFrontLikeHandler(http.server.SimpleHTTPRequestHandler):
         ".js": "text/javascript",
         ".css": "text/css",
         ".html": "text/html; charset=utf-8",
+        ".xml": "application/xml",
     }
     csp = ""
 
@@ -49,8 +83,16 @@ class CloudFrontLikeHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self):
-        if self.path.split("?", 1)[0] == "/":
-            self.path = "/" + PAGE
+        path, _, query = self.path.partition("?")
+        path = "/" + path.replace("\\", "/").lstrip("/")
+        if path.endswith("/"):
+            self.path = path + "index.html" + ("?" + query if query else "")
+        elif "." not in path.rsplit("/", 1)[-1]:
+            self.send_response(301)
+            self.send_header("Location", "/de/" if path == "/de" else path + ".html")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         super().do_GET()
 
     def list_directory(self, path):
@@ -58,7 +100,7 @@ class CloudFrontLikeHandler(http.server.SimpleHTTPRequestHandler):
         return None
 
     def send_error(self, code, message=None, explain=None):
-        page = ROOT / "404.html"
+        page = Path(self.directory) / "404.html"
         if code in (403, 404) and page.exists():
             body = page.read_bytes()
             self.send_response(404)
@@ -72,9 +114,9 @@ class CloudFrontLikeHandler(http.server.SimpleHTTPRequestHandler):
 
 
 @pytest.fixture(scope="session")
-def base_url():
+def base_url(site):
     handler = type("Handler", (CloudFrontLikeHandler,), {"csp": production_csp()})
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(handler, directory=str(ROOT)))
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(handler, directory=str(site)))
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}"
@@ -119,7 +161,7 @@ class Probe:
             self.errors.append(f"console {msg.type}: {msg.text}")
 
     def _on_response(self, response):
-        if response.status >= 400 and not response.url.rstrip("/").endswith(("does-not-exist", "missing-page")):
+        if response.status >= 400 and not response.url.rstrip("/").endswith(("does-not-exist", "missing-page.html")):
             self.errors.append(f"HTTP {response.status}: {response.url}")
 
     def csp_violations(self):
@@ -134,7 +176,7 @@ def open_page(browser, base_url):
     """open_page(path='index.html', width=1440, height=900, **context_options) -> (page, probe)."""
     contexts = []
 
-    def _open(path=PAGE, width=1440, height=900, wait_ms=300, **context_options):
+    def _open(path="index.html", width=1440, height=900, wait_ms=300, **context_options):
         context_options.setdefault("reduced_motion", "reduce")
         context = browser.new_context(viewport={"width": width, "height": height}, **context_options)
         contexts.append(context)

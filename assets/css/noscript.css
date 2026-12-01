@@ -1,9 +1,10 @@
 /* Loaded only when JavaScript is unavailable: show everything, hide controls that need scripting. */
 .t-item li.extra{display:list-item}
-.toggle,.js-hint,.filters,#skillCount,.pub-tools,.pub-count,.cell-card,.flow-card,#copyEmail,#printBtn,.menu-btn,.to-top,.toast{display:none !important}
+.nojs-note{display:block;color:var(--muted)}
+.toggle,.js-hint,.filters,#skillCount,.pub-tools,.pub-count,.cell-card,.flow-card,#copyEmail,.cv-actions,.menu-btn,.to-top,.toast{display:none !important}
 @media (max-width:900px){
   /* The menu cannot be toggled without scripting, so show it in place and let it scroll away. */
   :root{--header-h:0px}
   .side{position:static}
-  nav{display:block;max-height:none;overflow:visible}
+  #site-nav{display:block;max-height:none;overflow:visible}
 }
