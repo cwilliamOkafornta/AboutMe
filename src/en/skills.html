@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="page-head">
+    <h1>Skills and competencies</h1>
+    <p class="lead">Each group lists where I used the skill, so you can check it against my roles, projects and papers.</p>
+  </div>
+
+  <!-- Skill groups -->
+  <section id="skill-groups" aria-labelledby="skills-h">
+    <div class="sec-head"><h2 id="skills-h">Skill groups</h2><p class="sec-note" id="skillCount" aria-live="polite">Showing all 14 skill groups</p></div>
+    <div class="filters" role="group" aria-label="Filter skills by area">
+      <button class="chip" type="button" data-filter="all" aria-pressed="true">All</button>
+      <button class="chip" type="button" data-filter="data" aria-pressed="false">Data and cloud engineering</button>
+      <button class="chip" type="button" data-filter="code" aria-pressed="false">Programming and AI</button>
+      <button class="chip" type="button" data-filter="science" aria-pressed="false">Computational biology</button>
+      <button class="chip" type="button" data-filter="lab" aria-pressed="false">Lab science</button>
+      <button class="chip" type="button" data-filter="people" aria-pressed="false">Leadership and communication</button>
+    </div>
+    {% include "en/_skills.html" %}
+  </section>
+{% endblock %}

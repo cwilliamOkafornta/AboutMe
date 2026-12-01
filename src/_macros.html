@@ -1,0 +1,4 @@
+{# External link that opens in a new tab and says so to screen readers. #}
+{% macro ext(href, label, extra="", cls="") -%}
+<a{% if cls %} class="{{ cls }}"{% endif %} href="{{ href }}" target="_blank" rel="noopener noreferrer">{{ label }}<span class="sr-only">{{ extra }}{{ s.new_tab }}</span></a>
+{%- endmacro %}

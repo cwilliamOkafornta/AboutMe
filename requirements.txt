@@ -1,0 +1,2 @@
+# Needed to build the site (scripts/build.py). The published site itself has no dependencies.
+jinja2==3.1.6

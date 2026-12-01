@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="page-head">
+    <h1>Curriculum vitae</h1>
+    <p class="lead">My complete CV on one page. Use the button to print it or save it as a PDF.</p>
+    <p class="cv-actions"><button class="btn solid" id="printBtn" type="button">Print or save as PDF</button></p>
+  </div>
+
+  <div class="cv-head">
+    <p class="cv-name">Dr. Chukwuebuka William Okafornta</p>
+    <p>Cloud Data Engineer &amp; Computational Biologist · Dresden, Germany · <a href="mailto:william.okafornta@gmail.com">william.okafornta@gmail.com</a></p>
+    <p>linkedin.com/in/chukwuebuka-william-okafornta-ph-d-b6a5578b · github.com/cwilliamOkafornta · orcid.org/0000-0001-8094-1254</p>
+  </div>
+
+  <!-- Profile -->
+  <section id="cv-profile" aria-labelledby="cv-profile-h">
+    <h2 id="cv-profile-h">Profile</h2>
+    <p class="intro">Cloud data engineer and analytical method lead with a PhD in cell biology (TU Dresden) and 7+ years of computational research. Builds reproducible Python ETL and parallel-processing pipelines, containerised tools and data models for large-scale scientific data; currently training in AWS compute, storage, networking, security, SysOps and developer tools. Coordinates international, cross-disciplinary teams and has presented at 10+ international conferences. Open to data engineering, cloud engineering and computational biology roles.</p>
+    <ul class="facts" aria-label="Key results">
+      <li><strong>~5 TB</strong>bioimage data processed by one automated pipeline</li>
+      <li><strong>~3.8 million</strong>microscopy images analysed</li>
+      <li><strong>40% faster</strong>pipeline runtime after optimisation</li>
+      <li><strong>5 papers</strong>peer-reviewed, incl. Nature Communications as first author</li>
+    </ul>
+  </section>
+
+  <!-- Experience -->
+  <section id="cv-experience" aria-labelledby="cv-experience-h">
+    <h2 id="cv-experience-h">Professional experience</h2>
+    {% include "en/_roles.html" %}
+  </section>
+
+  <!-- Earlier experience -->
+  <section id="cv-earlier" aria-labelledby="cv-earlier-h">
+    <h2 id="cv-earlier-h">Earlier experience</h2>
+    {% include "en/_earlier.html" %}
+  </section>
+
+  <!-- Education -->
+  <section id="cv-education" aria-labelledby="cv-education-h">
+    <h2 id="cv-education-h">Education</h2>
+    {% include "en/_education.html" %}
+  </section>
+
+  <!-- Certifications -->
+  <section id="cv-certs" aria-labelledby="cv-certs-h">
+    <h2 id="cv-certs-h">Certifications and training</h2>
+    {% include "en/_certs.html" %}
+  </section>
+
+  <!-- Skills -->
+  <section id="cv-skills" aria-labelledby="cv-skills-h">
+    <h2 id="cv-skills-h">Skills</h2>
+    {% include "en/_skills.html" %}
+  </section>
+
+  <!-- Projects -->
+  <section id="cv-projects" aria-labelledby="cv-projects-h">
+    <h2 id="cv-projects-h">Projects</h2>
+    {% include "en/_projects.html" %}
+  </section>
+
+  <!-- Publications -->
+  <section id="cv-pubs" aria-labelledby="cv-pubs-h">
+    <h2 id="cv-pubs-h">Publications</h2>
+    {% include "en/_publications.html" %}
+  </section>
+
+  <!-- Languages -->
+  <section id="cv-languages" aria-labelledby="cv-languages-h">
+    <h2 id="cv-languages-h">Languages</h2>
+    {% include "en/_languages.html" %}
+  </section>
+
+  <!-- Outreach -->
+  <section id="cv-outreach" aria-labelledby="cv-outreach-h">
+    <h2 id="cv-outreach-h">Beyond the lab</h2>
+    {% include "en/_outreach.html" %}
+  </section>
+{% endblock %}

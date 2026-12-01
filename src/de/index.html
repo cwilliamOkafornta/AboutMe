@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block head %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Person",
+  "name": "Chukwuebuka William Okafornta",
+  "honorificPrefix": "Dr.",
+  "jobTitle": "Cloud Data Engineer and Computational Biologist",
+  "description": "Cloud Data Engineer und Computational Biologist, der Python-ETL-Pipelines und Docker-Werkzeuge für große biologische Bilddatenmengen entwickelt.",
+  "email": "mailto:william.okafornta@gmail.com",
+  {% if site_url %}"url": "{{ site_url }}",
+  "image": "{{ site_url }}assets/img/portrait.jpg",
+  {% endif %}"address": {"@type": "PostalAddress", "addressLocality": "Dresden", "addressCountry": "DE"},
+  "alumniOf": [
+    {"@type": "CollegeOrUniversity", "name": "Technische Universität Dresden"},
+    {"@type": "CollegeOrUniversity", "name": "University of Stavanger"},
+    {"@type": "CollegeOrUniversity", "name": "University of Nigeria, Nsukka"}
+  ],
+  "knowsAbout": ["Data engineering", "ETL pipelines", "Amazon Web Services", "Docker", "Python", "SQL", "Machine learning", "Bioimage analysis", "Computational biology", "Microscopy"],
+  "knowsLanguage": ["en", "de", "ig"],
+  "sameAs": [
+    "https://www.linkedin.com/in/chukwuebuka-william-okafornta-ph-d-b6a5578b/",
+    "https://github.com/cwilliamOkafornta",
+    "https://orcid.org/0000-0001-8094-1254"
+  ]
+}
+</script>
+{% endblock %}
+{% block content %}
+  <!-- Überblick -->
+  <section id="overview" aria-labelledby="overview-h">
+    <div class="hero">
+      <div class="hero-text">
+        <p class="eyebrow">Cloud Data Engineering für die Life Sciences</p>
+        <h1 id="overview-h" class="hero-title">Ich verwandle komplexe biologische Daten in skalierbare, cloudfähige Pipelines und klare Entscheidungsgrundlagen.</h1>
+        <p class="lead">Cloud Data Engineer und Methodenverantwortlicher für Datenanalysen mit Promotion in Zellbiologie an der TU Dresden. Seit 2019 entwickle ich reproduzierbare Python-ETL- und Parallelverarbeitungs-Pipelines, containerisierte Werkzeuge und Datenmodelle für große Forschungsdatenmengen. Ich suche Positionen in Data Engineering, Cloud Engineering und Computational Biology in Biotechnologie, Pharma und datenintensiver Forschung.</p>
+        <div class="hero-cta">
+          <a class="btn solid" href="mailto:william.okafornta@gmail.com">E-Mail schreiben</a>
+          <a class="btn" href="{{ href('cv') }}">Lebenslauf ansehen</a>
+          {{ m.ext("https://www.linkedin.com/in/chukwuebuka-william-okafornta-ph-d-b6a5578b/", "LinkedIn", cls="btn") }}
+          {{ m.ext("https://github.com/cwilliamOkafornta", "GitHub", cls="btn") }}
+        </div>
+        <ul class="facts" aria-label="Zentrale Ergebnisse">
+          <li><strong>~5 TB</strong>biologische Bilddaten, verarbeitet von einer automatisierten Pipeline</li>
+          <li><strong>~3,8 Millionen</strong>Mikroskopiebilder analysiert</li>
+          <li><strong>40 % kürzer</strong>Pipeline-Laufzeit nach der Optimierung</li>
+          <li><strong>5 Fachartikel</strong>begutachtet, darunter Nature Communications als Erstautor</li>
+        </ul>
+      </div>
+      <figure class="cell-card">
+        <svg id="spindle" class="spindle" viewBox="0 0 400 250" role="img" aria-label="Animierte Darstellung einer sich teilenden Zelle: Die Mitosespindel streckt sich, und die Chromosomen wandern zu den beiden Polen. Je kleiner die Zelle, desto kürzer wird die Spindel am Ende."></svg>
+        <div class="cell-controls">
+          <label for="cellSize">Zellgröße <input type="range" id="cellSize" min="55" max="100" value="100" aria-describedby="sizeOut"></label>
+          <button class="btn small" id="replay" type="button">Teilung erneut abspielen</button>
+        </div>
+        <figcaption class="cell-caption"><span id="sizeOut">Zelle in voller Größe.</span> Ziehen Sie den Regler, um die Zelle zu verkleinern, und beobachten Sie, wie die Spindel mitskaliert. Genau diese Frage steht im Mittelpunkt meines {{ m.ext("https://doi.org/10.1038/s41467-026-76360-3", "Artikels in Nature Communications") }}. Nur eine Illustration, keine Messdaten.</figcaption>
+      </figure>
+    </div>
+
+    <div class="glance-card">
+      <h2 class="mini-title">Auf einen Blick</h2>
+      <dl class="glance">
+        <div><dt>Zielpositionen</dt><dd>Data Engineer · Cloud Engineer / DevOps · Computational Biologist / Bioinformatiker</dd></div>
+        <div><dt>Standort</dt><dd>Dresden, Deutschland · offen für Remote- oder Hybridarbeit</dd></div>
+        <div><dt>Erfahrung</dt><dd>Über 7 Jahre computergestützte Forschung (TU Dresden, 2019 bis 2026)</dd></div>
+        <div><dt>Ausbildung</dt><dd>Promotion (PhD) in Zellbiologie, TU Dresden · M.Sc. Biologische Chemie</dd></div>
+        <div><dt>Sprachen</dt><dd>Englisch C2 · Deutsch B1 · Igbo Muttersprache</dd></div>
+        <div><dt>Aktuell</dt><dd>AWS re/Start: Cloud Computing and AI</dd></div>
+      </dl>
+      <h2 class="mini-title">Kerntechnologien</h2>
+      <ul class="tags tags-lg">
+        <li>Python</li><li>SQL</li><li>AWS S3 · EC2 · Lambda · VPC · DynamoDB</li><li>CloudFront · CloudFormation</li><li>Elastic Beanstalk · EC2 Auto Scaling · ELB · Route 53</li><li>Docker</li><li>Linux</li><li>ETL-Pipelines</li><li>MySQL/MariaDB</li><li>PostgreSQL</li><li>OMERO</li><li>TensorFlow</li><li>R</li><li>MATLAB</li><li>Git · GitHub Actions</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- Profil -->
+  <section id="profile" aria-labelledby="profile-h">
+    <div class="sec-head"><h2 id="profile-h">Was ich mitbringe</h2><p class="sec-note">Zwei Disziplinen, eine Pipeline.</p></div>
+    <p class="intro">Ich arbeite dort, wo Fachverständnis auf solides Engineering trifft: Ich baue die Pipelines, Werkzeuge und Infrastruktur, die strukturierte wie unstrukturierte Rohdaten in Erkenntnisse verwandeln, auf deren Grundlage Teams handeln können. Während meiner Promotion an der TU Dresden habe ich eine automatisierte Pipeline konzipiert, die rund 5 TB biologischer Bilddaten verarbeitet hat, containerisierte Web-Tools entwickelt, mit denen Forschende Ergebnisse ohne eigene Programmierung auswerten können, und war in einem internationalen, interdisziplinären Projekt der Ansprechpartner für alle rechnergestützten Fragen.</p>
+    <div class="pillars">
+      <article class="pillar">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false"><path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 9.5z"/><path d="M12 11v6m-2.5-2.5L12 17l2.5-2.5"/></svg>Cloud Data Engineering</h3>
+        <ul>
+          <li>Automatisierte ETL-Prozesse für <strong>~5 TB / ~3,8 Millionen</strong> Mikroskopiebilder: <strong>40 % kürzere</strong> Laufzeit und <strong>30 % bessere</strong> Skalierbarkeit.</li>
+          <li>Datenmodelle und Datenübernahme aus automatisierten Mikroskopen in OMERO und SQL-Datenbanken (MySQL/MariaDB, PostgreSQL).</li>
+          <li>Weiterbildung in AWS-Rechen-, Speicher- und Netzwerkdiensten, Sicherheit, SysOps und Entwicklerwerkzeugen; diese Website läuft auf S3 und CloudFront und ist als Code definiert.</li>
+        </ul>
+      </article>
+      <article class="pillar">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false"><ellipse cx="12" cy="12" rx="9" ry="6.5"/><path d="M6.5 12h11"/><circle cx="6.5" cy="12" r="1.6"/><circle cx="17.5" cy="12" r="1.6"/><path d="M11 9.5v5m2-5v5"/></svg>Computational Biology</h3>
+        <ul>
+          <li>Promotion in Zellbiologie; <strong>Erstautor eines Artikels in Nature Communications</strong> dazu, wie Spindelstreckung und Chromosomentrennung mit der Zellgröße skalieren.</li>
+          <li>Segmentierung, Tracking, Machine Learning (TensorFlow, scikit-image) und Statistik in Python, MATLAB und Fiji.</li>
+          <li>Praktische Erfahrung mit Lattice-Light-Sheet-, Konfokal- und Elektronenmikroskopie, daher kenne ich die Daten von ihrer Entstehung an.</li>
+        </ul>
+      </article>
+    </div>
+    <div class="bring">
+      <div><h3>Softwareentwicklung</h3><p>Dokumentierte Open-Source-Werkzeuge in Python, MATLAB und ImageJ, ein napari-Plugin und eine Streamlit-Daten-App.</p></div>
+      <div><h3>Führung und Umsetzung</h3><p>F&amp;E-Projekte von Anfang bis Ende mit internationalen Teams in einer Matrixorganisation umgesetzt, 100 % der Meilensteine termingerecht erreicht.</p></div>
+      <div><h3>Kommunikation</h3><p>Über 10 Vorträge auf internationalen Konferenzen, technische Berichte, Lehre und Wissenschaftskommunikation für die Öffentlichkeit.</p></div>
+    </div>
+    <p class="quote">Reproduzierbare Pipelines, skalierbare Cloud-Architektur und Werkzeuge, die Forschung und Engineering schneller machen.</p>
+  </section>
+
+  <!-- Entdecken -->
+  <section id="explore" aria-labelledby="explore-h">
+    <div class="sec-head"><h2 id="explore-h">Mehr entdecken</h2></div>
+    <ul class="explore">
+      <li><a href="{{ href('experience') }}"><span class="ex-title">Erfahrung</span><span class="ex-text">Berufserfahrung, Ausbildung, Zertifikate und Sprachen</span></a></li>
+      <li><a href="{{ href('projects') }}"><span class="ex-title">Projekte</span><span class="ex-text">Open-Source-Werkzeuge, eine Daten-App und diese in der Cloud gehostete Website</span></a></li>
+      <li><a href="{{ href('cell-to-cloud') }}"><span class="ex-title">Von der Zelle in die Cloud</span><span class="ex-text">Eine vorgeschlagene AWS-Architektur für die parallele Verarbeitung biologischer Bilddaten</span></a></li>
+      <li><a href="{{ href('skills') }}"><span class="ex-title">Kompetenzen</span><span class="ex-text">14 Kompetenzbereiche, jeweils mit Angabe, wo ich sie eingesetzt habe</span></a></li>
+      <li><a href="{{ href('publications') }}"><span class="ex-title">Publikationen</span><span class="ex-text">5 begutachtete Fachartikel, durchsuchbar</span></a></li>
+      <li><a href="{{ href('cv') }}"><span class="ex-title">Lebenslauf</span><span class="ex-text">Alles auf einer Seite, bereit zum Speichern als PDF</span></a></li>
+    </ul>
+  </section>
+
+  <!-- Kontakt -->
+  <section id="contact" aria-labelledby="contact-h">
+    <div class="contact">
+      <div>
+        <h2 id="contact-h">Lassen Sie uns sprechen</h2>
+        <p>Ich bin offen für Positionen in Data Engineering, Cloud Engineering und Computational Biology in Biotechnologie, Pharma und datenintensiver Forschung. Ich lebe in Dresden und spreche gern auch über Remote- oder Hybridarbeit.</p>
+        <p class="contact-email"><a href="mailto:william.okafornta@gmail.com">william.okafornta@gmail.com</a></p>
+      </div>
+      <div class="contact-actions">
+        <a class="btn solid" href="mailto:william.okafornta@gmail.com">E-Mail senden</a>
+        <button class="btn" type="button" id="copyEmail" data-email="william.okafornta@gmail.com">E-Mail-Adresse kopieren</button>
+        {{ m.ext("https://www.linkedin.com/in/chukwuebuka-william-okafornta-ph-d-b6a5578b/", "Auf LinkedIn vernetzen", cls="btn") }}
+      </div>
+    </div>
+  </section>
+{% endblock %}

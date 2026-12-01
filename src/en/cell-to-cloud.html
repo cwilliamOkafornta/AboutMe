@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="page-head">
+    <p class="eyebrow">Concept design · not a deployed system</p>
+    <h1>From cell to cloud</h1>
+    <p class="lead">A simplified, proposed alternative to processing bioimage data on in-house infrastructure. Microscopy data moves securely from the lab to AWS, where as many workers as the workload needs process it in parallel. The extracted measurements are stored in an encrypted database and flow on to dashboards, machine learning, automated alerts and 3D rendering, with no local servers to buy, maintain or wait for.</p>
+  </div>
+
+  <!-- Diagram -->
+  <section id="diagram" aria-labelledby="diagram-h">
+    <div class="sec-head"><h2 id="diagram-h">See it run</h2><p class="sec-note">Simulated workload and data.</p></div>
+    <p class="nojs-note">The animation needs JavaScript. The eight steps below describe the same flow.</p>
+    <figure class="flow-card">
+      <svg id="flow" class="flow" viewBox="0 0 1074 330" role="img" aria-label="Animated diagram of a proposed cloud processing model. Images from a lab microscope are converted to OME-Zarr, uploaded to Amazon S3, validated by AWS Lambda and queued in Amazon SQS. Auto-scaling Docker workers in a private VPC process them in parallel and extract a feature table, which is stored in Amazon DynamoDB and flows on to dashboards, machine learning models, automated alerts and 3D rendering."></svg>
+      <div class="flow-panel">
+        <div class="flow-controls">
+          <button class="btn small" id="flowToggle" type="button">Pause animation</button>
+          <div class="seg" role="group" aria-label="Workload">
+            <button class="chip" type="button" data-workload="daily" aria-pressed="true">Daily run</button>
+            <button class="chip" type="button" data-workload="screen" aria-pressed="false">Large screen</button>
+          </div>
+          <label class="check" for="autoScale"><input type="checkbox" id="autoScale" checked> Auto-scale workers</label>
+          <label class="workers" for="workers">Workers <input type="range" id="workers" min="1" max="8" value="3" disabled aria-describedby="flowHint"></label>
+        </div>
+        <p class="flow-stats" id="flowStats"><span id="workersOut">0 workers</span> · queue <span id="queueOut">0</span> · images processed <span id="doneOut">0</span> · rows stored <span id="storedOut">0</span> · predictions <span id="predOut">0</span> · alerts <span id="alertOut">0</span></p>
+      </div>
+      <div class="table-wrap" role="region" aria-labelledby="featureCaption" tabindex="0">
+        <table class="feature-table">
+          <caption id="featureCaption">Latest rows written to DynamoDB (simulated)</caption>
+          <thead><tr><th scope="col">Image</th><th scope="col">Cell</th><th scope="col">Phase</th><th scope="col">Spindle (µm)</th><th scope="col">Area (µm²)</th><th scope="col">QC</th></tr></thead>
+          <tbody id="featureRows"></tbody>
+        </table>
+      </div>
+      <figcaption class="cell-caption" id="flowHint">Switch between a steady daily run and a burst from a large screening experiment. With auto-scaling on, workers start as the queue grows and shut down when it is empty; turn it off to set the number of workers yourself. Simplified illustration with simulated data.</figcaption>
+    </figure>
+  </section>
+
+  <!-- Steps -->
+  <section id="how" aria-labelledby="how-h">
+    <div class="sec-head"><h2 id="how-h">How it works</h2><p class="sec-note">Eight steps from microscope to decision.</p></div>
+    <ol class="flow-steps" id="flowSteps">
+      <li data-step="1"><span class="step-n" aria-hidden="true">1</span><div><h3>Acquire</h3><p>Microscopes record cells as multi-dimensional image stacks (x, y, z, time, channel) with instrument metadata.</p><p class="step-tools">Lattice light-sheet · confocal · TEM</p></div></li>
+      <li data-step="2"><span class="step-n" aria-hidden="true">2</span><div><h3>Convert</h3><p>Raw files are converted to OME-Zarr, an open, cloud-friendly image format, and paired with their metadata before they leave the lab.</p><p class="step-tools">bioformats2raw · OME-Zarr · Python</p></div></li>
+      <li data-step="3"><span class="step-n" aria-hidden="true">3</span><div><h3>Upload</h3><p>Images travel over an encrypted connection to a versioned S3 bucket in the EU. Lifecycle rules move older raw data to low-cost archive storage.</p><p class="step-tools">Amazon S3 · AWS DataSync · S3 Glacier</p></div></li>
+      <li data-step="4"><span class="step-n" aria-hidden="true">4</span><div><h3>Validate and queue</h3><p>Each upload triggers a function that checks the files, records their metadata and places a processing job in a queue, where it waits safely until a worker is free.</p><p class="step-tools">AWS Lambda · Amazon SQS</p></div></li>
+      <li data-step="5"><span class="step-n" aria-hidden="true">5</span><div><h3>Process in parallel</h3><p>Containerised Python jobs segment, track and measure cells inside a private network. Workers start when the queue grows and stop when it is empty.</p><p class="step-tools">Docker · AWS Batch · EC2 Spot · VPC</p></div></li>
+      <li data-step="6"><span class="step-n" aria-hidden="true">6</span><div><h3>Extract features</h3><p>Each image becomes rows of measurements per cell, such as mitotic phase, spindle length, cell area and a quality flag. Full tables are also saved to S3 as Parquet.</p><p class="step-tools">scikit-image · Pandas · Parquet</p></div></li>
+      <li data-step="7"><span class="step-n" aria-hidden="true">7</span><div><h3>Store securely</h3><p>Results are written to DynamoDB, encrypted with AWS KMS, with point-in-time recovery and access limited per role.</p><p class="step-tools">Amazon DynamoDB · KMS · IAM</p></div></li>
+      <li data-step="8"><span class="step-n" aria-hidden="true">8</span><div><h3>Use the data</h3><p>Dashboards for scientists, model training and prediction, automated alerts when a run finishes or fails a quality check, and 3D rendering of segmented cells.</p><p class="step-tools">QuickSight · Athena · SageMaker · DynamoDB Streams · SNS</p></div></li>
+    </ol>
+  </section>
+
+  <!-- Why -->
+  <section id="why" aria-labelledby="why-h">
+    <div class="sec-head"><h2 id="why-h">Why this design</h2></div>
+    <ul class="why">
+      <li><strong>Data stays in the EU.</strong> Storage and processing run in the Frankfurt region (eu-central-1), which supports GDPR requirements for research and health data.</li>
+      <li><strong>No hardware to buy or maintain.</strong> Computing capacity is rented by the second instead of waiting for a shared in-house cluster.</li>
+      <li><strong>Pay only while processing.</strong> Workers scale down to zero when the queue is empty, and Spot capacity lowers the cost of large batch runs.</li>
+      <li><strong>The right store for each job.</strong> DynamoDB answers fast lookups for apps and automation; the same tables in S3 as Parquet feed bulk analysis in Athena and model training in SageMaker.</li>
+      <li><strong>Secure by default.</strong> Encryption at rest and in transit, a private network for the workers and least-privilege access for every service.</li>
+      <li><strong>Reproducible and auditable.</strong> Versioned raw data, versioned containers and CloudTrail logs make every result traceable to its inputs.</li>
+    </ul>
+    <p class="scale-note">For scale: my PhD pipeline processed about 5 TB (3.8 million images) on in-house hardware. This proposal shows how a workload of that size could run on AWS instead.</p>
+  </section>
+{% endblock %}
