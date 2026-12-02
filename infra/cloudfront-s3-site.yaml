@@ -9,15 +9,24 @@ Parameters:
   DomainName:
     Type: String
     Default: ""
+    # Lower-case host names only: the value is also written into the CloudFront Function.
+    AllowedPattern: "^$|^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
     Description: >-
-      Optional custom domain, for example cv.example.com. Leave empty to use
-      the generated *.cloudfront.net address.
+      Optional custom domain, for example example.com or cv.example.com. Leave
+      empty to use the generated *.cloudfront.net address.
+  IncludeWww:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      "true" also serves www.<DomainName> and redirects it permanently to
+      DomainName. The certificate must then cover both names.
   AcmCertificateArn:
     Type: String
     Default: ""
     Description: >-
-      ARN of an ACM certificate in us-east-1 that covers DomainName. Only
-      needed when DomainName is set.
+      ARN of an ACM certificate in us-east-1 that covers DomainName (and
+      www.<DomainName> with IncludeWww). Only needed when DomainName is set.
   DefaultRootObject:
     Type: String
     Default: index.html
@@ -32,6 +41,9 @@ Conditions:
   HasCustomDomain: !And
     - !Not [!Equals [!Ref DomainName, ""]]
     - !Not [!Equals [!Ref AcmCertificateArn, ""]]
+  HasWww: !And
+    - !Condition HasCustomDomain
+    - !Equals [!Ref IncludeWww, "true"]
 
 Resources:
   SiteBucket:
@@ -78,15 +90,25 @@ Resources:
       Name: !Sub "${AWS::StackName}-directory-index"
       AutoPublish: true
       FunctionConfig:
-        Comment: Serve index.html for folder URLs (/de/), add the slash to /de and send clean page URLs (/cv) to the .html page
+        Comment: Folder and clean URLs (/de to /de/, /cv to /cv.html) and www to the main domain
         Runtime: cloudfront-js-2.0
       # tests/test_e2e.py runs this exact code against sample requests.
-      FunctionCode: |
+      FunctionCode: !Sub |
         function handler(event) {
           var request = event.request;
           // Treat "\" as "/" and collapse leading slashes, so a redirect can
           // never point to another host ("//evil.example", "/\evil.example").
           var uri = '/' + request.uri.replace(/\\/g, '/').replace(/^\/+/, '');
+          // www.<domain> -> <domain>. Only this site's own name is ever a redirect target.
+          var site = '${DomainName}';
+          var host = request.headers.host ? request.headers.host.value.toLowerCase() : '';
+          if (site && host === 'www.' + site) {
+            return {
+              statusCode: 301,
+              statusDescription: 'Moved Permanently',
+              headers: { location: { value: 'https://' + site + uri } }
+            };
+          }
           if (uri.endsWith('/')) {
             request.uri = uri + 'index.html';
             return request;
@@ -177,7 +199,10 @@ Resources:
         HttpVersion: http2and3
         IPV6Enabled: true
         PriceClass: !Ref PriceClass
-        Aliases: !If [HasCustomDomain, [!Ref DomainName], !Ref "AWS::NoValue"]
+        Aliases: !If
+          - HasCustomDomain
+          - !If [HasWww, [!Ref DomainName, !Sub "www.${DomainName}"], [!Ref DomainName]]
+          - !Ref "AWS::NoValue"
         Origins:
           - Id: SiteBucketOrigin
             DomainName: !GetAtt SiteBucket.RegionalDomainName

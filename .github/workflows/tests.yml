@@ -1,8 +1,11 @@
 name: tests
 
+# Every push and pull request is built and tested. A push to main (or a manual
+# run on main) that passes every test is then published to AWS and checked live.
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,3 +32,49 @@ jobs:
         run: python scripts/build.py
       - name: Run tests
         run: python -m pytest
+
+  deploy:
+    needs: test
+    # Only main is published; pull requests and other branches never are. The job is
+    # skipped until the repository variable AWS_DEPLOY_ROLE_ARN exists (see README).
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write  # lets this job sign in to AWS with a short-lived GitHub token instead of stored keys
+    env:
+      STACK_NAME: ${{ vars.AWS_STACK_NAME || 'cv-site' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-central-1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install the build tool
+        run: python -m pip install -r requirements.txt
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e  # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: cv-site-deploy-${{ github.run_id }}
+          role-duration-seconds: 900
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Publish the site
+        run: scripts/deploy.sh
+      - name: Check the live site
+        run: |
+          site_url="$(aws cloudformation describe-stacks --region "$AWS_REGION" --stack-name "$STACK_NAME" \
+            --query "Stacks[0].Outputs[?OutputKey=='SiteUrl'].OutputValue" --output text)"
+          python scripts/check_live.py "$site_url"

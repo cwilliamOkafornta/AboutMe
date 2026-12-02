@@ -1,0 +1,96 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Lets GitHub Actions publish the CV site. The workflow signs in through
+  GitHub's OpenID Connect provider, so no AWS access keys are stored in GitHub.
+  Only the main branch of one repository may sign in, and the role can only
+  upload files to the site bucket and refresh the CloudFront cache. It cannot
+  change the infrastructure itself.
+
+Parameters:
+  GitHubRepository:
+    Type: String
+    Default: cwilliamOkafornta/AboutMe
+    AllowedPattern: "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+    Description: The repository (owner/name) whose workflow may deploy.
+  Branch:
+    Type: String
+    Default: main
+    AllowedPattern: "[A-Za-z0-9_./-]+"
+    Description: The only branch that may deploy.
+  SiteStackName:
+    Type: String
+    Default: cv-site
+    Description: Name of the stack created from cloudfront-s3-site.yaml, in the same region as this stack.
+  BucketName:
+    Type: String
+    AllowedPattern: "[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]"
+    Description: The site bucket (BucketName output of the site stack).
+  DistributionId:
+    Type: String
+    AllowedPattern: "[A-Z0-9]+"
+    Description: The CloudFront distribution (DistributionId output of the site stack).
+  ExistingOidcProviderArn:
+    Type: String
+    Default: ""
+    Description: >-
+      Leave empty to create GitHub's OpenID Connect provider. An account can
+      only have one, so if it already exists, give its ARN here.
+
+Conditions:
+  CreateOidcProvider: !Equals [!Ref ExistingOidcProviderArn, ""]
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateOidcProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Publishes the CV site from GitHub Actions (main branch only)
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: GitHubMainBranchOnly
+            Effect: Allow
+            Principal:
+              Federated: !If [CreateOidcProvider, !Ref GitHubOidcProvider, !Ref ExistingOidcProviderArn]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepository}:ref:refs/heads/${Branch}"
+      Policies:
+        - PolicyName: publish-site
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadSiteStackOutputs
+                Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${SiteStackName}/*"
+              - Sid: ListSiteFiles
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${BucketName}"
+              - Sid: UploadAndRemoveSiteFiles
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${BucketName}/*"
+              - Sid: RefreshCache
+                Effect: Allow
+                Action:
+                  - cloudfront:CreateInvalidation
+                  - cloudfront:GetInvalidation
+                Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${DistributionId}"
+
+Outputs:
+  RoleArn:
+    Description: Save this as the GitHub repository variable AWS_DEPLOY_ROLE_ARN
+    Value: !GetAtt DeployRole.Arn
