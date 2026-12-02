@@ -134,7 +134,13 @@ def main(argv=None):
         print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
         return 2
     base = argv[0]
-    problems = check(base)
+    try:
+        problems = check(base)
+    except urllib.error.URLError as error:
+        print(f"Could not reach {base}: {error.reason}")
+        print("If the domain or its DNS records are new, your computer may still have the old answer cached;"
+              " try again later, or check with: dig +short <domain> @1.1.1.1")
+        return 1
     if problems:
         print(f"{len(problems)} problem(s) on {base}:")
         for problem in problems:
