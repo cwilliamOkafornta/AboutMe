@@ -22,6 +22,7 @@ Personal CV site for a **cloud data engineer and computational biologist**, in *
   - Self-hosted fonts, which avoid the GDPR issue with Google Fonts.
   - No cookies, analytics or tracking.
   - The S3 bucket is private and only CloudFront can read it, over HTTPS.
+- **Continuous delivery.** Every push to `main` that passes all tests is published to AWS automatically and then checked live. GitHub signs in to AWS with short-lived OpenID Connect tokens, so no AWS keys are stored anywhere.
 - **Accessible.** The target is WCAG 2.2 AA:
   - Keyboard navigation, a skip link and visible focus.
   - Screen-reader labels in both languages.
@@ -44,9 +45,11 @@ assets/
   fonts/                     Literata + Public Sans (woff2) with their OFL licences
 scripts/build.py             builds the site into dist/ (Jinja2)
 scripts/deploy.sh            builds for the live address, uploads with the right content types and caching, invalidates
+scripts/check_live.py        checks the published site: HTTPS, redirects, security headers, pages, assets, no private files
 infra/cloudfront-s3-site.yaml  CloudFormation: S3 + CloudFront + security headers + folder and clean page URLs
+infra/github-deploy-role.yaml  CloudFormation: the IAM role GitHub Actions uses to publish (OpenID Connect, main branch only)
 tests/                       pytest suite (static checks + Playwright browser tests)
-.github/workflows/tests.yml  builds and tests on every push and pull request
+.github/workflows/tests.yml  builds and tests every push and pull request; publishes main to AWS
 LICENSE                      MIT licence for the code (see Licences below)
 ```
 
@@ -78,7 +81,7 @@ python -m http.server --directory dist 8000
 - **First-author papers:** first-author and co-first-author papers carry `data-first="1"`.
 - **Content Security Policy:** if it ever needs to change, change it in `infra/cloudfront-s3-site.yaml` **and** in the `<meta http-equiv="Content-Security-Policy">` tag of `src/base.html` and `src/404.html`. A test enforces that they match.
 - **"Last updated":** update the date in `src/strings.json` when the content changes.
-- **Publishing:** run `python scripts/build.py && python -m pytest`, then `scripts/deploy.sh`.
+- **Publishing:** push to `main`. GitHub Actions runs every test, publishes the site and checks it live (see *Automatic deploy* below). To publish by hand instead, run `python scripts/build.py && python -m pytest`, then `scripts/deploy.sh`.
 
 ## Tests
 
@@ -110,6 +113,8 @@ The suite builds the site into a temporary folder and serves it through a local 
   - The build refuses unsafe site addresses, publishes only known asset types and never deletes anything but an earlier build.
   - A dry run of `deploy.sh` with a stand-in for the `aws` command, including the rule that files are only removed from the stack's own bucket.
   - GitHub Actions are pinned to commit SHAs, and Python packages are pinned to exact versions.
+  - The deploy job only runs on `main` after every test has passed, uses no stored keys, and its AWS role can do nothing but publish.
+  - The live-site check accepts a correctly hosted copy and reports a misconfigured one.
 
 **Browser tests** (`tests/test_e2e.py`, headless Chromium):
 - **Clean loading:** every page loads with zero console errors, failed requests, CSP violations or third-party requests, on desktop and phone.
@@ -155,7 +160,7 @@ aws cloudformation deploy \
 This creates:
 - a private, encrypted, versioned S3 bucket that only CloudFront can read (Origin Access Control);
 - a CloudFront distribution with HTTP→HTTPS redirect, HTTP/2 and HTTP/3, compression and a custom 404 page;
-- a CloudFront Function that serves `/de/` from `/de/index.html`, redirects `/de` to `/de/` and clean page addresses such as `/cv` to `/cv.html`;
+- a CloudFront Function that serves `/de/` from `/de/index.html`, redirects `/de` to `/de/`, clean page addresses such as `/cv` to `/cv.html`, and (with a custom domain) `www.` to the main domain;
 - a cache policy that keeps the `?v=` asset version in the cache key, so a new deploy is never answered with an old stylesheet or script;
 - a response headers policy with CSP, HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP and CORP.
 
@@ -183,18 +188,45 @@ aws cloudformation describe-stacks --stack-name cv-site --region eu-central-1 \
   --query "Stacks[0].Outputs[?OutputKey=='SiteUrl'].OutputValue" --output text
 ```
 
-**Custom domain (optional).**
-1. Request an ACM certificate for the domain in **us-east-1**. CloudFront only accepts certificates from that region.
-2. Redeploy the stack with the domain and certificate:
+**Custom domain (optional).** The steps below use a domain registered with Cloudflare and keep Cloudflare as the DNS provider only. Visitors still connect straight to CloudFront; Cloudflare only answers the DNS lookups. Replace `your-domain.com` with your domain.
+
+1. **Certificate.** Request one in **us-east-1**, because CloudFront only accepts certificates from that region. It covers the domain and its `www` name:
+
+   ```bash
+   CERT_ARN="$(aws acm request-certificate --region us-east-1 --validation-method DNS \
+     --domain-name your-domain.com --subject-alternative-names www.your-domain.com \
+     --query CertificateArn --output text)"
+   aws acm describe-certificate --region us-east-1 --certificate-arn "$CERT_ARN" \
+     --query "Certificate.DomainValidationOptions[].ResourceRecord.[Name,Value]" --output table
+   ```
+
+   Add each line of that table to Cloudflare as a **CNAME** record (*DNS → Records → Add record*), with **Proxy status: DNS only** (grey cloud). Then wait until ACM confirms the domain, usually a few minutes:
+
+   ```bash
+   aws acm wait certificate-validated --region us-east-1 --certificate-arn "$CERT_ARN"
+   ```
+
+2. **Attach the domain to CloudFront.** `IncludeWww=true` also serves `www.your-domain.com` and redirects it permanently to `your-domain.com`:
 
    ```bash
    aws cloudformation deploy --stack-name cv-site --region eu-central-1 \
      --template-file infra/cloudfront-s3-site.yaml \
-     --parameter-overrides DomainName=cv.your-domain.de AcmCertificateArn=arn:aws:acm:us-east-1:...
+     --parameter-overrides DomainName=your-domain.com IncludeWww=true AcmCertificateArn="$CERT_ARN"
    ```
 
-3. Point the domain's DNS at the `DistributionDomainName` output: a Route 53 alias record, or a CNAME with any other DNS provider.
-4. Run `scripts/deploy.sh` again, so the canonical links and the sitemap use the new address.
+3. **Point the domain at CloudFront.** In Cloudflare, add two **CNAME** records, both with **Proxy status: DNS only**:
+
+   | Name | Target |
+   |---|---|
+   | `@` (the domain itself; Cloudflare allows this through "CNAME flattening") | the stack's `DistributionDomainName` output, e.g. `d1234abcd.cloudfront.net` |
+   | `www` | the same `DistributionDomainName` |
+
+   Cloudflare turns the proxy on by default for new records. Switch it off. CloudFront is already the CDN, and a second proxy in front of it would put Cloudflare in the path of every visit. With DNS only, the privacy notice needs no extra processor.
+   If you ever add CAA records in Cloudflare, include `amazon.com`, or ACM cannot renew the certificate.
+
+4. **Publish again** so the canonical links, the sitemap and the live check use the new address: push to `main`, run the workflow by hand, or run `scripts/deploy.sh`. The stack's `SiteUrl` output is now `https://your-domain.com/`.
+
+ACM renews the certificate automatically as long as the validation records stay in Cloudflare.
 
 **Check the result.**
 - `curl -sI <SiteUrl>` should show the security headers.
@@ -203,7 +235,42 @@ aws cloudformation describe-stacks --stack-name cv-site --region eu-central-1 \
 
 **Cost.** A personal site of this size normally stays within the AWS Free Tier for CloudFront, CloudFront Functions and S3.
 
-**Teardown.** `aws cloudformation delete-stack --stack-name cv-site` removes the distribution. The bucket is retained on purpose, so that deleting the stack can never delete the content. Empty and delete it manually if it is no longer needed.
+**Teardown.** `aws cloudformation delete-stack --stack-name cv-site` removes the distribution, and `aws cloudformation delete-stack --stack-name cv-site-github-deploy` removes the deploy role. The bucket is retained on purpose, so that deleting the stack can never delete the content. Empty and delete it manually if it is no longer needed.
+
+## Automatic deploy (GitHub Actions)
+
+After the tests pass on a push to `main`, the `deploy` job in `.github/workflows/tests.yml`:
+1. signs in to AWS with a short-lived token from GitHub's OpenID Connect provider (no AWS keys are stored in GitHub);
+2. runs `scripts/deploy.sh`;
+3. runs `scripts/check_live.py` against the live address. The run fails if anything is wrong.
+
+Pull requests and other branches are tested but never published. Two deploys never run at the same time.
+
+**One-time setup:**
+
+1. Create the deploy role:
+
+   ```bash
+   out() { aws cloudformation describe-stacks --stack-name cv-site --region eu-central-1 \
+     --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+   aws cloudformation deploy --stack-name cv-site-github-deploy --region eu-central-1 \
+     --template-file infra/github-deploy-role.yaml --capabilities CAPABILITY_IAM \
+     --parameter-overrides BucketName="$(out BucketName)" DistributionId="$(out DistributionId)"
+   ```
+
+   The role trusts only the `main` branch of this repository (`GitHubRepository` parameter). It can only list, upload and delete files in the site bucket, refresh the CloudFront cache and read the site stack's outputs. If the account already has GitHub's OpenID Connect provider, add `ExistingOidcProviderArn=<its ARN>`.
+2. Copy the role's address:
+
+   ```bash
+   aws cloudformation describe-stacks --stack-name cv-site-github-deploy --region eu-central-1 \
+     --query "Stacks[0].Outputs[?OutputKey=='RoleArn'].OutputValue" --output text
+   ```
+
+3. Save it in GitHub as a repository **variable** (not a secret) called `AWS_DEPLOY_ROLE_ARN`: *Settings → Secrets and variables → Actions → Variables*, or `gh variable set AWS_DEPLOY_ROLE_ARN --body "<role ARN>"`. Until the variable exists, the deploy job is skipped.
+   - Optional variables: `AWS_STACK_NAME` (default `cv-site`) and `AWS_REGION` (default `eu-central-1`).
+4. Push to `main`, or start the workflow by hand under *Actions → tests → Run workflow*.
+
+**Infrastructure changes** (the files in `infra/`) are not deployed automatically. The deploy role cannot change them, on purpose; run the `aws cloudformation deploy` commands above yourself.
 
 ## Legal note for Germany
 

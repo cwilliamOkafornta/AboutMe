@@ -708,8 +708,41 @@ def test_github_actions_are_pinned_and_least_privilege():
     for ref in uses:
         assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", ref), f"{ref} is not pinned to a commit SHA"
     assert re.search(r"^permissions:\s*\n\s+contents: read", workflow, re.M)
-    assert "persist-credentials: false" in workflow
+    assert workflow.count("persist-credentials: false") == workflow.count("actions/checkout@")
     assert "pull_request_target" not in workflow
+
+
+def test_automatic_deploy_is_gated_and_uses_no_stored_keys():
+    workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+    test_job, _, deploy_job = workflow.partition("\n  deploy:\n")
+    assert deploy_job, "the workflow has a deploy job"
+    assert "id-token" not in test_job, "only the deploy job may request an AWS sign-in token"
+    assert re.search(r"^    needs: test$", deploy_job, re.M), "deploy only after every test has passed"
+    condition = re.search(r"^    if: >-\n((?:      .*\n)+)", deploy_job, re.M).group(1)
+    assert "github.ref == 'refs/heads/main'" in condition and "vars.AWS_DEPLOY_ROLE_ARN != ''" in condition
+    assert "pull_request" not in condition, "pull requests must never deploy"
+    assert re.search(r"^      id-token: write", deploy_job, re.M) and "contents: read" in deploy_job
+    assert "cancel-in-progress: false" in deploy_job, "two deploys must never run at the same time"
+    assert "role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}" in deploy_job
+    assert "secrets." not in workflow and "aws-access-key-id" not in workflow, "no long-lived AWS keys"
+    assert "scripts/deploy.sh" in deploy_job and "scripts/check_live.py" in deploy_job
+
+
+def test_deploy_role_is_limited_to_main_and_to_publishing():
+    text = (ROOT / "infra/github-deploy-role.yaml").read_text(encoding="utf-8")
+    assert "token.actions.githubusercontent.com:aud: sts.amazonaws.com" in text
+    sub = re.search(r"token\.actions\.githubusercontent\.com:sub: (.+)", text).group(1)
+    assert sub == '!Sub "repo:${GitHubRepository}:ref:refs/heads/${Branch}"' and "*" not in sub
+    assert "StringLike" not in text, "no wildcards in who may sign in"
+    actions = re.findall(r"(?:Action:|^\s+-) ((?:[a-z0-9]+):[A-Za-z]+)$", text, re.M)
+    assert sorted(set(actions)) == sorted({"sts:AssumeRoleWithWebIdentity", "cloudformation:DescribeStacks", "s3:ListBucket",
+                                           "s3:PutObject", "s3:DeleteObject", "cloudfront:CreateInvalidation",
+                                           "cloudfront:GetInvalidation"}), actions
+    assert not re.search(r"(Action|Resource): ['\"]?\*", text), "no wildcard actions or resources"
+    repo = re.search(r"GitHubRepository:\n(?:    .*\n)*?    Default: (\S+)", text).group(1)
+    remote = subprocess.run(["git", "-C", str(ROOT), "remote", "get-url", "origin"], capture_output=True, text=True).stdout.strip()
+    if remote:
+        assert remote.removesuffix(".git").endswith(repo), f"the role trusts {repo}, but this repository is {remote}"
 
 
 def test_python_dependencies_are_pinned():
@@ -726,9 +759,19 @@ def test_gitignore_keeps_private_and_generated_files_out():
         assert pattern in ignored, pattern
 
 
-def test_cloudformation_template_lints():
+@pytest.mark.parametrize("template", sorted((ROOT / "infra").glob("*.yaml")), ids=lambda p: p.name)
+def test_cloudformation_comments_fit_aws_limits(template):
+    """CloudFront rejects comments over 128 characters at deploy time; cfn-lint does not check this."""
+    for line in template.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"\s+Comment: (.+)", line)
+        if match:
+            assert len(match.group(1).strip().strip('"')) <= 128, f"comment too long for AWS: {match.group(1)}"
+
+
+@pytest.mark.parametrize("template", sorted((ROOT / "infra").glob("*.yaml")), ids=lambda p: p.name)
+def test_cloudformation_template_lints(template):
     cfn_lint = shutil.which("cfn-lint")
     if not cfn_lint:
         pytest.skip("cfn-lint not installed")
-    result = subprocess.run([cfn_lint, str(TEMPLATE)], capture_output=True, text=True)
+    result = subprocess.run([cfn_lint, str(template)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr

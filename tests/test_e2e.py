@@ -113,27 +113,69 @@ def test_clean_page_urls_lead_to_the_page(open_page, base_url, clean, target):
     assert page.locator("h1").count() == 1
 
 
-def _cloudfront_function_code():
+def test_live_site_check_passes_on_a_correct_deploy(base_url):
+    """scripts/check_live.py runs after every deploy; it must accept a correct site..."""
+    import check_live
+    assert check_live.check(base_url + "/") == []
+
+
+def test_live_site_check_catches_a_broken_deploy(site):
+    """...and report hosting mistakes: missing headers, no folder redirects, no 404 page."""
+    import functools
+    import http.server
+    import threading
+    import check_live
+
+    class Plain(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Plain, directory=str(site)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        problems = check_live.check(f"http://127.0.0.1:{server.server_port}/")
+    finally:
+        server.shutdown()
+    text = "\n".join(problems)
+    assert "Content-Security-Policy" in text and "/cv should redirect" in text and "404 page" in text
+
+
+SITE_DOMAIN = "cv.okafornta.test"
+
+
+def _cloudfront_function_code(domain):
+    """The function as CloudFront runs it: the template's code with ${DomainName} filled in."""
     text = TEMPLATE.read_text(encoding="utf-8")
-    block = re.search(r"FunctionCode: \|\n((?: {8}.*\n|\n)+)", text).group(1)
-    return textwrap.dedent(block)
+    block = textwrap.dedent(re.search(r"FunctionCode: !Sub \|\n((?: {8}.*\n|\n)+)", text).group(1))
+    assert block.count("${") == 1, "the only substitution is ${DomainName}"
+    return block.replace("${DomainName}", domain)
 
 
-def test_cloudfront_function_rewrites_folders_and_blocks_open_redirects(browser):
+def _run_cloudfront_function(browser, domain, requests):
+    """Run the function on (uri, host) pairs in a blank page and return what it answered."""
     context = browser.new_context()
     page = context.new_page()
     page.goto("about:blank")
-    uris = ["/", "/de/", "/de", "/cv", "/de/skills", "//evil", "//evil.example", "///evil.example/x",
-            "/\\evil.example/x", "/\\/evil.example", "\\\\evil.example\\x", "//de/", "/de/skills.html", "/assets/css/site.css"]
     results = page.evaluate(
-        """([code, uris]) => {
+        """([code, requests]) => {
             const handler = new Function(code + '\\nreturn handler;')();
-            return uris.map(uri => { const r = handler({ request: { uri: uri, headers: {} } });
-                return { uri: uri, status: r.statusCode || 0, path: r.uri || '', location: r.headers && r.headers.location ? r.headers.location.value : '' }; });
+            return requests.map(([uri, host]) => {
+                const r = handler({ request: { uri: uri, headers: host ? { host: { value: host } } : {} } });
+                return { uri: uri, host: host, status: r.statusCode || 0, path: r.uri || '',
+                         location: r.headers && r.headers.location ? r.headers.location.value : '' };
+            });
         }""",
-        [_cloudfront_function_code(), uris],
+        [_cloudfront_function_code(domain), requests],
     )
     context.close()
+    return results
+
+
+@pytest.mark.parametrize("domain", ["", SITE_DOMAIN], ids=["cloudfront-address", "custom-domain"])
+def test_cloudfront_function_rewrites_folders_and_blocks_open_redirects(browser, domain):
+    uris = ["/", "/de/", "/de", "/cv", "/de/skills", "//evil", "//evil.example", "///evil.example/x",
+            "/\\evil.example/x", "/\\/evil.example", "\\\\evil.example\\x", "//de/", "/de/skills.html", "/assets/css/site.css"]
+    results = _run_cloudfront_function(browser, domain, [[uri, domain] for uri in uris])
     by_uri = {r["uri"]: r for r in results}
     assert len(by_uri) == len(uris)
     assert by_uri["/"]["path"] == "/index.html"
@@ -150,6 +192,26 @@ def test_cloudfront_function_rewrites_folders_and_blocks_open_redirects(browser)
     assert by_uri["//evil.example"]["status"] == 0, "a file-like path is passed to S3 (and answered with the 404 page)"
     assert by_uri["/de/skills.html"]["path"] == "/de/skills.html" and by_uri["/de/skills.html"]["status"] == 0
     assert by_uri["/assets/css/site.css"]["path"] == "/assets/css/site.css"
+
+
+def test_cloudfront_function_sends_www_to_the_main_domain_only(browser):
+    www = "www." + SITE_DOMAIN
+    results = _run_cloudfront_function(browser, SITE_DOMAIN, [
+        ["/", www], ["/de/skills.html", www], ["/cv", www.upper()], ["//evil.example/x", www],
+        ["/", "www.evil.example"], ["/", "www." + SITE_DOMAIN + ".evil.example"], ["/", "dsck8j3lteyxx.cloudfront.net"],
+    ])
+    answers = [(r["host"], r["uri"], r["status"], r["location"] or r["path"]) for r in results]
+    assert answers == [
+        (www, "/", 301, f"https://{SITE_DOMAIN}/"),
+        (www, "/de/skills.html", 301, f"https://{SITE_DOMAIN}/de/skills.html"),
+        (www.upper(), "/cv", 301, f"https://{SITE_DOMAIN}/cv"),
+        (www, "//evil.example/x", 301, f"https://{SITE_DOMAIN}/evil.example/x"),
+        ("www.evil.example", "/", 0, "/index.html"),  # never a redirect to a name that is not this site
+        (f"www.{SITE_DOMAIN}.evil.example", "/", 0, "/index.html"),
+        ("dsck8j3lteyxx.cloudfront.net", "/", 0, "/index.html"),
+    ]
+    without_domain = _run_cloudfront_function(browser, "", [["/", "www."], ["/", "www.anything.example"]])
+    assert all(r["status"] == 0 for r in without_domain), "no custom domain, no www redirect"
 
 
 # ---------- Navigation ----------
