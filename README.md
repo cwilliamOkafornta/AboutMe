@@ -4,6 +4,27 @@ Personal CV site for a **cloud data engineer and computational biologist**, in *
 
 [![tests](../../actions/workflows/tests.yml/badge.svg)](../../actions/workflows/tests.yml)
 
+## Architecture
+
+![Architecture diagram. Visitors find the site through Cloudflare DNS and reach Amazon CloudFront, which serves it over HTTPS from a private Amazon S3 bucket. GitHub Actions tests every change to main and publishes it through a temporary IAM role.](docs/architecture.svg)
+
+**A visitor opens the site (1–3).**
+1. Cloudflare DNS answers `chukwuebukaokafornta.com` with the CloudFront address. It is set to *DNS only*, so visitors connect straight to AWS.
+2. CloudFront serves the site over HTTPS with a certificate from AWS Certificate Manager.
+   - A CloudFront Function sends `www.` to the main domain and handles folder and clean page addresses.
+   - Every response carries the security headers.
+3. When a file is not in the edge cache yet, CloudFront fetches it from the private, encrypted S3 bucket in Frankfurt. The request is signed with Origin Access Control; nothing else can read the bucket.
+
+**A change is published (A–F).**
+- **A.** The change is pushed to `main` on GitHub.
+- **B.** GitHub Actions builds the site and runs the full test suite.
+- **C.** The workflow signs in to AWS with a short-lived GitHub OpenID Connect token. AWS STS returns 15-minute keys for an IAM role that can do nothing but publish.
+- **D.** `scripts/deploy.sh` uploads the files to S3.
+- **E.** It refreshes the CloudFront cache.
+- **F.** `scripts/check_live.py` checks the live site.
+
+The bucket, the CloudFront distribution and function, their policies and the deploy role are defined in CloudFormation (`infra/`). Changes to them are applied by hand with `aws cloudformation deploy`.
+
 ## Highlights
 
 - **Recruiter-first pages.** Home, Experience, Projects, Cell to cloud, Skills, Publications and a printable CV, each one click away in the menu.
@@ -48,6 +69,7 @@ scripts/deploy.sh            builds for the live address, uploads with the right
 scripts/check_live.py        checks the published site: HTTPS, redirects, security headers, pages, assets, no private files
 infra/cloudfront-s3-site.yaml  CloudFormation: S3 + CloudFront + security headers + folder and clean page URLs
 infra/github-deploy-role.yaml  CloudFormation: the IAM role GitHub Actions uses to publish (OpenID Connect, main branch only)
+docs/architecture.svg        the architecture diagram above (official AWS Architecture Icons)
 tests/                       pytest suite (static checks + Playwright browser tests)
 .github/workflows/tests.yml  builds and tests every push and pull request; publishes main to AWS
 LICENSE                      MIT licence for the code (see Licences below)
@@ -285,4 +307,5 @@ Please check the requirements for your situation; this is not legal advice.
 - **Code:** the HTML structure, CSS, JavaScript, build and deploy scripts, tests and CloudFormation template are released under the [MIT licence](LICENSE). You are welcome to reuse them for your own site.
 - **Personal content:** the CV text, career history and other personal details in `src/en/` and `src/de/` are © Chukwuebuka William Okafornta, all rights reserved. They are not covered by the MIT licence.
 - **Portrait:** `assets/img/portrait.jpg` is not covered by the MIT licence and may not be reused.
+- **Architecture diagram:** `docs/architecture.svg` uses the official [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/), © Amazon Web Services, as AWS permits for architecture diagrams. The icons are not covered by the MIT licence.
 - **Fonts:** [Literata](https://github.com/googlefonts/literata) and [Public Sans](https://github.com/uswds/public-sans), SIL Open Font License 1.1. The licence texts are in `assets/fonts/`.
