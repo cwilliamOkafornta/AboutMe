@@ -119,6 +119,13 @@ def test_live_site_check_passes_on_a_correct_deploy(base_url):
     assert check_live.check(base_url + "/") == []
 
 
+def test_live_site_check_explains_an_unreachable_address(monkeypatch, capsys):
+    import check_live
+    monkeypatch.setattr(check_live.time, "sleep", lambda seconds: None)
+    assert check_live.main(["https://site.invalid/"]) == 1  # .invalid never resolves
+    assert "Could not reach https://site.invalid/" in capsys.readouterr().out
+
+
 def test_live_site_check_catches_a_broken_deploy(site):
     """...and report hosting mistakes: missing headers, no folder redirects, no 404 page."""
     import functools
