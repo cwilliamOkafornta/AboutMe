@@ -452,9 +452,30 @@ PRIVATE = re.compile(r"01277|Sep 29|29\.? ?Sep|\+49|\+234|birth", re.I)
 
 def _published_and_source_files():
     files = [ROOT / "assets/css/site.css", ROOT / "assets/css/noscript.css", ROOT / "assets/js/site.js",
-             ROOT / "assets/img/favicon.svg", SRC / "strings.json", ROOT / "README.md"]
+             ROOT / "assets/img/favicon.svg", SRC / "strings.json", ROOT / "README.md", ROOT / "docs/architecture.svg"]
     files += sorted(SRC.rglob("*.html")) + sorted(SRC.glob("*.xml"))
     return files
+
+
+def test_architecture_diagram_is_self_contained_accessible_and_in_the_readme():
+    diagram = ROOT / "docs/architecture.svg"
+    text = diagram.read_text(encoding="utf-8")
+    root = ElementTree.fromstring(text)
+    ns = "{http://www.w3.org/2000/svg}"
+    assert root.tag == ns + "svg" and root.get("role") == "img"
+    title, desc = root.find(ns + "title"), root.find(ns + "desc")
+    assert title is not None and title.text and desc is not None and len(desc.text) > 200, "screen readers need a title and description"
+    for el in root.iter():
+        assert el.tag not in (ns + "script", ns + "foreignObject", ns + "image", ns + "a"), el.tag
+        assert not any(name.startswith("on") for name in el.attrib), f"event handler on {el.tag}"
+        assert not any(value.strip().startswith(("http", "//", "data:")) for name, value in el.attrib.items() if name.endswith("href"))
+    assert diagram.stat().st_size < 150_000
+    for service in ("Amazon CloudFront", "Amazon S3", "AWS Certificate Manager", "AWS CloudFormation", "AWS STS", "IAM role"):
+        assert f'data-name="{service}"' in text, f"{service} icon missing"
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    image = re.search(r"!\[([^\]]{40,})\]\(docs/architecture\.svg\)", readme)
+    assert image, "the README shows the diagram with a descriptive alt text"
+    assert image.start() < readme.index("## Highlights"), "the diagram comes before the Highlights section"
 
 
 @pytest.mark.parametrize("path", _published_and_source_files(), ids=lambda p: str(p.relative_to(ROOT)))
