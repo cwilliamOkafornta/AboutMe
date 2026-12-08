@@ -309,7 +309,9 @@ Pull requests and other branches are tested but never published. Two deploys nev
      --parameter-overrides BucketName="$(out BucketName)" DistributionId="$(out DistributionId)"
    ```
 
-   The role trusts only the `main` branch of this repository (`GitHubRepository` parameter). It can only list, upload and delete files in the site bucket, refresh the CloudFront cache and read the site stack's outputs. If the account already has GitHub's OpenID Connect provider, add `ExistingOidcProviderArn=<its ARN>`.
+   The role trusts only the `main` branch of this repository. It can only list, upload and delete files in the site bucket, refresh the CloudFront cache and read the site stack's outputs. If the account already has GitHub's OpenID Connect provider, add `ExistingOidcProviderArn=<its ARN>`.
+
+   GitHub identifies the workflow as `repo:OWNER@OWNER-ID/NAME@REPO-ID:ref:refs/heads/main`. This "immutable subject" is the default for repositories created since mid-2026. The numeric IDs are never reused, so a new account or repository that takes over the same names cannot sign in. The template's defaults are this repository's IDs. For a fork or a copy, set `GitHubRepository`, `GitHubOwnerId` and `GitHubRepositoryId`. The IDs are `owner.id` and `id` in `https://api.github.com/repos/OWNER/NAME`.
 2. Copy the role's address:
 
    ```bash
@@ -320,6 +322,14 @@ Pull requests and other branches are tested but never published. Two deploys nev
 3. Save it in GitHub as a repository **variable** (not a secret) called `AWS_DEPLOY_ROLE_ARN`: *Settings → Secrets and variables → Actions → Variables*, or `gh variable set AWS_DEPLOY_ROLE_ARN --body "<role ARN>"`. Until the variable exists, the deploy job is skipped.
    - Optional variables: `AWS_STACK_NAME` (default `cv-site`) and `AWS_REGION` (default `eu-central-1`).
 4. Push to `main`, or start the workflow by hand under *Actions → tests → Run workflow*.
+
+**If sign-in fails** with `Not authorized to perform sts:AssumeRoleWithWebIdentity`, compare the identity GitHub sent with the one the role trusts. AWS records each attempt:
+
+```bash
+aws cloudtrail lookup-events --region eu-central-1 \
+  --lookup-attributes AttributeKey=EventName,AttributeValue=AssumeRoleWithWebIdentity \
+  --max-results 5 --query "Events[].CloudTrailEvent" --output text | grep -o '"userName":"[^"]*"'
+```
 
 **Infrastructure changes** (the files in `infra/`) are not deployed automatically. The deploy role cannot change them, on purpose; run the `aws cloudformation deploy` commands above yourself.
 

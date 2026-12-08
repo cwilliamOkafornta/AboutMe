@@ -932,9 +932,18 @@ def test_automatic_deploy_is_gated_and_uses_no_stored_keys():
 def test_deploy_role_is_limited_to_main_and_to_publishing():
     text = (ROOT / "infra/github-deploy-role.yaml").read_text(encoding="utf-8")
     assert "token.actions.githubusercontent.com:aud: sts.amazonaws.com" in text
-    sub = re.search(r"token\.actions\.githubusercontent\.com:sub: (.+)", text).group(1)
-    assert sub == '!Sub "repo:${GitHubRepository}:ref:refs/heads/${Branch}"' and "*" not in sub
-    assert "StringLike" not in text, "no wildcards in who may sign in"
+    # GitHub's immutable subject: names plus the owner and repository IDs, e.g.
+    # repo:octo-org@123456/octo-repo@456789:ref:refs/heads/main
+    sub = re.search(r"token\.actions\.githubusercontent\.com:sub: !Sub\n\s+- \"(.+)\"\n\s+- Owner: (.+)\n\s+Name: (.+)\n", text)
+    assert sub and sub.groups() == (
+        "repo:${Owner}@${GitHubOwnerId}/${Name}@${GitHubRepositoryId}:ref:refs/heads/${Branch}",
+        '!Select [0, !Split ["/", !Ref GitHubRepository]]',
+        '!Select [1, !Split ["/", !Ref GitHubRepository]]',
+    ), "the role must trust the immutable subject of this repository's main branch"
+    for name in ("GitHubOwnerId", "GitHubRepositoryId"):
+        block = re.search(rf"  {name}:\n((?:    .*\n)+)", text).group(1)
+        assert re.search(r'Default: "[0-9]+"', block) and 'AllowedPattern: "[0-9]+"' in block, name
+    assert "*" not in "".join(sub.groups()) and "StringLike" not in text, "no wildcards in who may sign in"
     actions = re.findall(r"(?:Action:|^\s+-) ((?:[a-z0-9]+):[A-Za-z]+)$", text, re.M)
     assert sorted(set(actions)) == sorted({"sts:AssumeRoleWithWebIdentity", "cloudformation:DescribeStacks", "s3:ListBucket",
                                            "s3:PutObject", "s3:DeleteObject", "cloudfront:CreateInvalidation",

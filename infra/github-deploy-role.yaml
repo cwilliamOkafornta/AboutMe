@@ -12,6 +12,16 @@ Parameters:
     Default: cwilliamOkafornta/AboutMe
     AllowedPattern: "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
     Description: The repository (owner/name) whose workflow may deploy.
+  GitHubOwnerId:
+    Type: String
+    Default: "71377138"
+    AllowedPattern: "[0-9]+"
+    Description: Numeric ID of the repository owner (owner.id in https://api.github.com/repos/OWNER/NAME).
+  GitHubRepositoryId:
+    Type: String
+    Default: "1471074639"
+    AllowedPattern: "[0-9]+"
+    Description: Numeric ID of the repository (id in https://api.github.com/repos/OWNER/NAME).
   Branch:
     Type: String
     Default: main
@@ -63,7 +73,13 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepository}:ref:refs/heads/${Branch}"
+                # GitHub's immutable subject format, the default for repositories created since mid-2026:
+                # the names plus the numeric owner and repository IDs, which GitHub never reuses. A new
+                # account or repository that takes over the same names therefore cannot sign in.
+                token.actions.githubusercontent.com:sub: !Sub
+                  - "repo:${Owner}@${GitHubOwnerId}/${Name}@${GitHubRepositoryId}:ref:refs/heads/${Branch}"
+                  - Owner: !Select [0, !Split ["/", !Ref GitHubRepository]]
+                    Name: !Select [1, !Split ["/", !Ref GitHubRepository]]
       Policies:
         - PolicyName: publish-site
           PolicyDocument:
