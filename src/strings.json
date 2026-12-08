@@ -19,8 +19,9 @@
     "new_tab": " (opens in a new tab)",
     "cv_button": "CV and PDF",
     "footer_updated": "Last updated December 2026",
-    "footer_privacy": "This site sets no cookies and uses no analytics or third-party services.",
+    "footer_privacy": "This site sets no cookies and uses no analytics or third-party services. Your light or dark mode choice is kept only in your own browser.",
     "to_top": "Back to top",
+    "theme_to_dark": "Switch to dark mode",
     "pages": {
       "index": {
         "nav": "Home",
@@ -62,6 +63,8 @@
       "locale": "en-GB",
       "menu": "Menu",
       "close": "Close",
+      "toDark": "Switch to dark mode",
+      "toLight": "Switch to light mode",
       "copied": "Email address copied",
       "skillsAll": "Showing all {n} skill groups",
       "skillsSome": "Showing {shown} of {n} skill groups",
@@ -117,8 +120,9 @@
     "new_tab": " (öffnet in einem neuen Tab)",
     "cv_button": "Lebenslauf als PDF",
     "footer_updated": "Zuletzt aktualisiert im Dezember 2026",
-    "footer_privacy": "Diese Website setzt keine Cookies und nutzt keine Analyse- oder Drittanbieterdienste.",
+    "footer_privacy": "Diese Website setzt keine Cookies und nutzt keine Analyse- oder Drittanbieterdienste. Ihre Wahl zwischen hellem und dunklem Modus wird nur in Ihrem eigenen Browser gespeichert.",
     "to_top": "Nach oben",
+    "theme_to_dark": "Zum dunklen Modus wechseln",
     "pages": {
       "index": {
         "nav": "Start",
@@ -160,6 +164,8 @@
       "locale": "de-DE",
       "menu": "Menü",
       "close": "Schließen",
+      "toDark": "Zum dunklen Modus wechseln",
+      "toLight": "Zum hellen Modus wechseln",
       "copied": "E-Mail-Adresse kopiert",
       "skillsAll": "Alle {n} Kompetenzbereiche",
       "skillsSome": "{shown} von {n} Kompetenzbereichen",

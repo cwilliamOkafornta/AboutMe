@@ -24,8 +24,26 @@ from build import LANGS, PAGES, page_path  # noqa: E402  (one list of pages for 
 CONTENT_TYPES = {".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2",
                  ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg"}
 # Sources that must never be published (S3 answers 403 for them, CloudFront turns that into 404).
-PRIVATE = ("README.md", "LICENSE", "src/strings.json", "src/base.html", "scripts/build.py",
+PRIVATE = (".cv-site-build", "README.md", "LICENSE", "src/strings.json", "src/base.html", "scripts/build.py",
            "infra/cloudfront-s3-site.yaml", ".git/config", ".gitignore", "requirements.txt")
+
+
+TEMPLATE = Path(__file__).resolve().parent.parent / "infra" / "cloudfront-s3-site.yaml"
+
+
+def expected_headers():
+    """The security headers CloudFront is configured to send (infra/cloudfront-s3-site.yaml)."""
+    text = TEMPLATE.read_text(encoding="utf-8")
+    csp = re.search(r'^\s*ContentSecurityPolicy:\s*"([^"]+)"', text, re.M).group(1)
+    permissions = re.search(r'Header: Permissions-Policy\s+(?:#.*\n\s*)*Value: "([^"]+)"', text).group(1)
+    return {"Content-Security-Policy": csp, "Permissions-Policy": permissions,
+            "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin",
+            "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+            "Referrer-Policy": "strict-origin-when-cross-origin"}
+
+
+def _directives(policy):
+    return {part.split()[0]: " ".join(part.split()[1:]) for part in policy.split(";") if part.strip()}
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -79,10 +97,11 @@ def check(base):
     home = body.decode("utf-8", "replace")
     expect(status == 200, f"/ answered {status}")
     expect(b'<html lang="en-GB"' in body, "/ is not the English home page")
-    expect("default-src 'none'" in headers.get("Content-Security-Policy", ""), "Content-Security-Policy header missing")
-    expect(headers.get("X-Content-Type-Options", "").lower() == "nosniff", "X-Content-Type-Options header missing")
-    expect(headers.get("X-Frame-Options", "").upper() == "DENY", "X-Frame-Options header missing")
-    expect(headers.get("Referrer-Policy"), "Referrer-Policy header missing")
+    # Every security header exactly as the CloudFormation template defines it, so drift is caught.
+    for name, value in expected_headers().items():
+        sent = headers.get(name, "")
+        same = _directives(sent) == _directives(value) if name == "Content-Security-Policy" else sent == value
+        expect(same, f"{name} header is {sent!r}, expected {value!r}")
     if secure:
         expect("max-age=" in headers.get("Strict-Transport-Security", ""), "Strict-Transport-Security header missing")
         plain = "http://" + base[len("https://"):]
@@ -100,7 +119,8 @@ def check(base):
             expect(f'<html lang="{"de-DE" if lang == "de" else "en-GB"}"'.encode() in body, f"{url} is in the wrong language")
 
     # Folder and clean addresses (the CloudFront Function).
-    for path, location in (("de", "/de/"), ("cv", "/cv.html"), ("de/skills", "/de/skills.html")):
+    for path, location in (("de", "/de/"), ("cv", "/cv.html"), ("de/skills", "/de/skills.html"),
+                           ("index.html", "/"), ("de/index.html", "/de/")):
         status, headers, _ = fetch(urljoin(base, path))
         expect(status == 301 and headers.get("Location") == location,
                f"/{path} should redirect to {location} (got {status} {headers.get('Location')})")

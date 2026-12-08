@@ -3,9 +3,26 @@
     <p class="t-date">Nov 2026 to present</p>
     <div>
       <h3>Cloud-hosted CV website (this site)</h3>
-      <p>Bilingual static website served from a private Amazon S3 bucket through CloudFront over HTTPS. All infrastructure is defined as code in CloudFormation, with strict security headers, a CloudFront Function for clean URLs and a Python build step. More than 400 automated browser, accessibility and security tests run in GitHub Actions on every change.</p>
-      <ul class="tags"><li>AWS S3</li><li>CloudFront</li><li>CloudFormation</li><li>GitHub Actions</li><li>Playwright</li><li>Python</li></ul>
+      <p>Bilingual static website, in English and German with a light and a dark mode, served at its own domain from a private Amazon S3 bucket through Amazon CloudFront over HTTPS. All infrastructure is defined as code in CloudFormation, with strict security headers and a CloudFront Function for clean URLs. A GitHub Actions pipeline runs more than 500 automated browser, accessibility and security tests on every change and publishes the site to AWS when they pass, signing in through a short-lived IAM role instead of stored keys.</p>
+      <ul class="tags"><li>AWS S3</li><li>CloudFront</li><li>CloudFormation</li><li>IAM (OIDC)</li><li>GitHub Actions</li><li>Playwright</li><li>Python</li></ul>
+      <p class="proj-links">{{ m.ext("https://github.com/cwilliamOkafornta/AboutMe", "Source code", " for this website") }}{% if page != "cv" %}<a class="only-light" href="{{ asset('img/architecture-wide-en-light.svg') }}">Full-size diagram</a><a class="only-dark" href="{{ asset('img/architecture-wide-en-dark.svg') }}">Full-size diagram</a>{% endif %}</p>
     </div>
+    {% if page != "cv" %}
+    <figure class="proj-figure">
+      <picture class="only-light">
+        <source media="(max-width: 760px), (min-width: 901px) and (max-width: 1140px)" srcset="{{ asset('img/architecture-narrow-en-light.svg') }}" width="360" height="696">
+        <img src="{{ asset('img/architecture-wide-en-light.svg') }}" width="820" height="472" alt="Architecture diagram of this website on AWS: visitors reach Amazon CloudFront through Cloudflare DNS, CloudFront serves the site from a private Amazon S3 bucket, and GitHub Actions publishes each change through a temporary IAM role." loading="lazy" decoding="async">
+      </picture>
+      <picture class="only-dark">
+        <source media="(max-width: 760px), (min-width: 901px) and (max-width: 1140px)" srcset="{{ asset('img/architecture-narrow-en-dark.svg') }}" width="360" height="696">
+        <img src="{{ asset('img/architecture-wide-en-dark.svg') }}" width="820" height="472" alt="Architecture diagram of this website on AWS: visitors reach Amazon CloudFront through Cloudflare DNS, CloudFront serves the site from a private Amazon S3 bucket, and GitHub Actions publishes each change through a temporary IAM role." loading="lazy" decoding="async">
+      </picture>
+      <figcaption>
+        <p><strong>Serving the site (1–3).</strong> Cloudflare DNS points the domain to Amazon CloudFront. CloudFront serves every page over HTTPS with a certificate from AWS Certificate Manager, runs a CloudFront Function for clean addresses and fetches the files from a private, encrypted S3 bucket in Frankfurt.</p>
+        <p><strong>Publishing a change (A–D).</strong> GitHub Actions tests every push to main. When all tests pass, it signs in through a temporary IAM role (OpenID Connect, no stored keys), uploads the site to S3 and refreshes the CloudFront cache. AWS CloudFormation defines the infrastructure.</p>
+      </figcaption>
+    </figure>
+    {% endif %}
   </article>
   <article class="project">
     <p class="t-date">Feb 2020 to Aug 2026</p>

@@ -104,6 +104,32 @@ def test_folder_urls_work_like_cloudfront(open_page, base_url):
     assert page.get_attribute("html", "lang") == "de-DE"
     page.goto(f"{base_url}/")
     assert page.get_attribute("html", "lang") == "en-GB"
+    for file, clean in (("index.html", "/"), ("de/index.html", "/de/")):
+        page.goto(f"{base_url}/{file}")
+        assert page.url == f"{base_url}{clean}", "links name index.html; the address bar shows the clean URL"
+
+
+def test_the_built_site_also_works_opened_from_disk(browser, site):
+    """Opening dist/index.html directly (file://) must work too: scripts, theme, home and language links."""
+    context = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = context.new_page()
+    errors = []
+    page.on("console", lambda m: errors.append(m.text) if m.type in ("error", "warning") else None)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    root = site.resolve().as_uri() + "/"
+    page.goto(root + "skills.html")
+    page.click("#themeBtn")
+    assert page.get_attribute("html", "data-theme") == "dark"
+    page.click('#site-nav a[href="index.html"]')
+    assert page.url == root + "index.html" and page.get_attribute("html", "data-theme") == "dark"
+    page.click('.lang-switch a[hreflang="de"]')
+    assert page.url == root + "de/index.html" and page.get_attribute("html", "lang") == "de-DE"
+    page.click(".name a")
+    assert page.url == root + "de/index.html"
+    page.click('.lang-switch a[hreflang="en"]')
+    assert page.url == root + "index.html"
+    assert errors == []
+    context.close()
 
 
 @pytest.mark.parametrize("clean, target", [("cv", "cv.html"), ("de/skills", "de/skills.html")])
@@ -180,7 +206,7 @@ def _run_cloudfront_function(browser, domain, requests):
 
 @pytest.mark.parametrize("domain", ["", SITE_DOMAIN], ids=["cloudfront-address", "custom-domain"])
 def test_cloudfront_function_rewrites_folders_and_blocks_open_redirects(browser, domain):
-    uris = ["/", "/de/", "/de", "/cv", "/de/skills", "//evil", "//evil.example", "///evil.example/x",
+    uris = ["/", "/de/", "/de", "/cv", "/de/skills", "/index.html", "/de/index.html", "//index.html", "//evil", "//evil.example", "///evil.example/x",
             "/\\evil.example/x", "/\\/evil.example", "\\\\evil.example\\x", "//de/", "/de/skills.html", "/assets/css/site.css"]
     results = _run_cloudfront_function(browser, domain, [[uri, domain] for uri in uris])
     by_uri = {r["uri"]: r for r in results}
@@ -189,6 +215,8 @@ def test_cloudfront_function_rewrites_folders_and_blocks_open_redirects(browser,
     assert by_uri["/de/"]["path"] == "/de/index.html" and by_uri["//de/"]["path"] == "/de/index.html"
     assert by_uri["/de"]["status"] == 301 and by_uri["/de"]["location"] == "/de/"
     assert by_uri["/cv"]["location"] == "/cv.html" and by_uri["/de/skills"]["location"] == "/de/skills.html"
+    assert by_uri["/index.html"]["location"] == "/" and by_uri["/de/index.html"]["location"] == "/de/"
+    assert by_uri["//index.html"]["location"] == "/"
     for result in results:
         if result["status"] == 301:  # every redirect must stay on this site
             location = result["location"]
@@ -205,7 +233,7 @@ def test_cloudfront_function_sends_www_to_the_main_domain_only(browser):
     www = "www." + SITE_DOMAIN
     results = _run_cloudfront_function(browser, SITE_DOMAIN, [
         ["/", www], ["/de/skills.html", www], ["/cv", www.upper()], ["//evil.example/x", www],
-        ["/", "www.evil.example"], ["/", "www." + SITE_DOMAIN + ".evil.example"], ["/", "dsck8j3lteyxx.cloudfront.net"],
+        ["/", "www.evil.example"], ["/", "www." + SITE_DOMAIN + ".evil.example"], ["/", "d111111abcdef8.cloudfront.net"],
     ])
     answers = [(r["host"], r["uri"], r["status"], r["location"] or r["path"]) for r in results]
     assert answers == [
@@ -215,7 +243,7 @@ def test_cloudfront_function_sends_www_to_the_main_domain_only(browser):
         (www, "//evil.example/x", 301, f"https://{SITE_DOMAIN}/evil.example/x"),
         ("www.evil.example", "/", 0, "/index.html"),  # never a redirect to a name that is not this site
         (f"www.{SITE_DOMAIN}.evil.example", "/", 0, "/index.html"),
-        ("dsck8j3lteyxx.cloudfront.net", "/", 0, "/index.html"),
+        ("d111111abcdef8.cloudfront.net", "/", 0, "/index.html"),
     ]
     without_domain = _run_cloudfront_function(browser, "", [["/", "www."], ["/", "www.anything.example"]])
     assert all(r["status"] == 0 for r in without_domain), "no custom domain, no www redirect"
@@ -789,6 +817,169 @@ def test_flow_is_translated_on_the_german_page(open_page):
     assert re.search(r"\d,\d", " ".join(page.locator("#featureRows td:nth-child(4)").all_inner_texts())), "German decimal comma"
 
 
+# ---------- Colour theme ----------
+
+LIGHT_BG, DARK_BG = "rgb(245, 247, 246)", "rgb(28, 35, 38)"  # --bg in the light and dark palettes
+
+
+def _theme(page):
+    return page.get_attribute("html", "data-theme"), page.evaluate("getComputedStyle(document.body).backgroundColor")
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_theme_follows_the_system_setting_until_the_visitor_chooses(open_page, scheme):
+    page, probe = open_page(color_scheme=scheme)
+    assert _theme(page) == (scheme, DARK_BG if scheme == "dark" else LIGHT_BG)
+    label = js("en")["toLight" if scheme == "dark" else "toDark"]
+    assert page.get_attribute("#themeBtn", "title") == label
+    assert page.text_content("#themeBtn .theme-label") == label, "the button tells screen readers what it will do"
+    assert page.evaluate("localStorage.getItem('theme')") is None, "nothing is stored until the visitor chooses"
+    bar = page.get_attribute('meta[name="theme-color"]', "content")
+    assert bar == ("#20292C" if scheme == "dark" else "#EAF2EF"), "the phone's browser bar matches the theme"
+    assert probe.errors == [] and probe.csp_violations() == []
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_theme_button_switches_and_the_choice_carries_across_pages(open_page, lang):
+    page, probe = open_page(page_file("index", lang), color_scheme="light")
+    page.click("#themeBtn")
+    assert _theme(page) == ("dark", DARK_BG)
+    assert page.evaluate("localStorage.getItem('theme')") == "dark"
+    assert page.get_attribute("#themeBtn", "title") == js(lang)["toLight"]
+    other = "de" if lang == "en" else "en"
+    page.click(f'.lang-switch a[hreflang="{other}"]')
+    page.wait_for_load_state()
+    assert page.get_attribute("html", "lang").startswith(other) and _theme(page) == ("dark", DARK_BG)
+    page.click('#site-nav a[href$="skills.html"]')
+    page.wait_for_load_state()
+    assert _theme(page) == ("dark", DARK_BG)
+    page.click("#themeBtn")
+    assert _theme(page) == ("light", LIGHT_BG) and page.evaluate("localStorage.getItem('theme')") == "light"
+    assert probe.errors == [] and probe.csp_violations() == []
+
+
+def test_a_choice_made_in_one_tab_applies_to_the_others(open_page):
+    page, _ = open_page(color_scheme="light")
+    other = page.context.new_page()
+    other.goto(page.url.replace("index.html", "") + "skills.html")
+    assert _theme(other)[0] == "light"
+    page.click("#themeBtn")
+    poll(lambda: _theme(other) == ("dark", DARK_BG), 3000, page=other)
+    assert other.get_attribute("#themeBtn", "title") == js("en")["toLight"]
+    assert other.get_attribute('meta[name="theme-color"]', "content") == "#20292C"
+
+
+def test_the_visitors_choice_beats_the_system_setting_and_survives_a_reload(open_page):
+    page, _ = open_page(color_scheme="dark")
+    page.click("#themeBtn")
+    page.reload()
+    assert _theme(page) == ("light", LIGHT_BG)
+
+
+def test_theme_is_set_before_the_page_is_drawn(open_page):
+    """theme.js runs in <head>, so a returning dark-mode visitor never sees a white flash."""
+    page, _ = open_page(color_scheme="light")
+    page.click("#themeBtn")
+    page.add_init_script("""
+        window.__themeAtBody = 'body not seen';
+        new MutationObserver(function (records, observer) {
+            if (document.body) { window.__themeAtBody = document.documentElement.getAttribute('data-theme'); observer.disconnect(); }
+        }).observe(document, { childList: true, subtree: true });
+    """)
+    page.goto(page.url.replace("index.html", "") + "experience.html")
+    assert page.evaluate("window.__themeAtBody") == "dark"
+
+
+def test_a_tampered_stored_theme_is_ignored(open_page):
+    page, probe = open_page(color_scheme="light")
+    page.evaluate("""localStorage.setItem('theme', '"><img src=x onerror=alert(1)>')""")
+    page.reload()
+    assert _theme(page) == ("light", LIGHT_BG), "only 'light' and 'dark' are ever applied"
+    assert page.locator('img[src="x"]').count() == 0 and probe.errors == []
+
+
+def test_theme_button_still_works_when_browser_storage_is_blocked(open_page):
+    page, probe = open_page(color_scheme="dark")
+    page.add_init_script("""Object.defineProperty(window, 'localStorage', { get: function () {
+        throw new DOMException('The operation is insecure.', 'SecurityError'); } });""")
+    page.reload()
+    assert _theme(page) == ("dark", DARK_BG), "falls back to the system setting"
+    page.click("#themeBtn")
+    assert _theme(page) == ("light", LIGHT_BG)
+    assert probe.errors == []
+
+
+def test_dark_mode_still_prints_with_the_light_palette(open_page):
+    page, _ = open_page(page_file("cv", "en"), color_scheme="dark")
+    assert _theme(page)[0] == "dark"
+    page.emulate_media(media="print")
+    colours = page.evaluate("""() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).color,
+        getComputedStyle(document.querySelector('main h2')).color]""")
+    assert colours == ["rgb(255, 255, 255)", "rgb(0, 0, 0)", "rgb(47, 59, 64)"]
+
+
+def test_illustrations_follow_the_theme(open_page):
+    page, _ = open_page(color_scheme="dark")
+    cell = "getComputedStyle(document.querySelector('#spindle .sp-cell')).fill"
+    assert page.evaluate(cell) == "rgb(44, 42, 66)"
+    page.click("#themeBtn")
+    assert page.evaluate(cell) == "rgb(241, 239, 252)"
+    page.goto(page.url.replace("index.html", "") + "cell-to-cloud.html")
+    page.click("#themeBtn")
+    assert page.evaluate("getComputedStyle(document.querySelector('#flow .zone-cloud')).fill") == "rgb(31, 45, 42)"
+
+
+# ---------- Architecture diagram on the Projects page ----------
+
+def _shown_diagrams(page):
+    return page.evaluate("""() => [...document.querySelectorAll('.proj-figure img')]
+        .filter(img => img.offsetParent !== null)
+        .map(img => [img.currentSrc.split('/').pop().split('?')[0], img.complete && img.naturalWidth > 0])""")
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_project_card_shows_the_diagram_for_the_theme_and_screen(open_page, lang):
+    page, probe = open_page(page_file("projects", lang), color_scheme="light")
+    page.locator(".proj-figure").scroll_into_view_if_needed()
+    poll(lambda: _shown_diagrams(page) == [[f"architecture-wide-{lang}-light.svg", True]], page=page)
+    page.click("#themeBtn")
+    page.locator(".proj-figure").scroll_into_view_if_needed()
+    poll(lambda: _shown_diagrams(page) == [[f"architecture-wide-{lang}-dark.svg", True]], page=page)
+    page.set_viewport_size(PHONE)
+    page.locator(".proj-figure").scroll_into_view_if_needed()
+    poll(lambda: _shown_diagrams(page) == [[f"architecture-narrow-{lang}-dark.svg", True]], page=page)
+    caption = page.inner_text(".proj-figure figcaption")
+    assert "1–3" in caption and "A–D" in caption
+    assert probe.errors == [] and probe.csp_violations() == []
+
+
+@pytest.mark.parametrize("lang", LANGS)
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_full_size_diagram_opens_in_the_theme_shown_under_the_security_policy(open_page, lang, scheme):
+    page, probe = open_page(page_file("projects", lang), color_scheme=scheme)
+    page.click(f".project .proj-links a.only-{scheme}")
+    page.wait_for_load_state()
+    assert page.url.endswith(f"architecture-wide-{lang}-{scheme}.svg")
+    sizes = page.evaluate("[...document.querySelectorAll('text')].map(t => getComputedStyle(t).fontSize)")
+    assert sizes and set(sizes) <= {"15px", "13px", "12.5px", "12px"}, "text is styled without a stylesheet the CSP would block"
+    assert probe.errors == [] and probe.csp_violations() == []
+
+
+@pytest.mark.parametrize("width", [320, 390, 600, 700, 760, 761, 900, 901, 1024, 1140, 1141, 1280, 1920])
+def test_project_diagram_is_drawn_at_a_readable_size_at_every_width(open_page, width):
+    """The wide layout needs about 700px; where the card is narrower the tall layout is used, so the
+    diagram's text never shrinks below about 80% of its design size."""
+    page, _ = open_page("projects.html", width=width, height=900)
+    page.locator(".proj-figure").scroll_into_view_if_needed()
+    poll(lambda: _shown_diagrams(page) and _shown_diagrams(page)[0][1], 4000, page=page)
+    layout, scale, height = page.evaluate("""() => {
+        const img = [...document.querySelectorAll('.proj-figure img')].find(i => i.offsetParent !== null);
+        const wide = img.currentSrc.includes('-wide-'), box = img.getBoundingClientRect();
+        return [wide ? 'wide' : 'narrow', box.width / (wide ? 820 : 360), box.height]; }""")
+    assert scale >= 0.79, f"{layout} diagram drawn at {scale:.2f} of its size"
+    assert height <= 800, f"{layout} diagram is {height:.0f}px tall"
+
+
 # ---------- Accessibility ----------
 
 def _contrast(page, fg_css, bg_css):
@@ -824,6 +1015,23 @@ def _axe_violations(page):
 def test_accessibility_axe_desktop(open_page, key):
     # bypass_csp only lets the axe-core test script run; the page itself is unchanged.
     page, _ = open_page(page_file(*key), **DESKTOP, bypass_csp=True)
+    assert _axe_violations(page) == []
+
+
+@pytest.mark.parametrize("key", ALL_PAGES, ids=PAGE_IDS)
+def test_accessibility_axe_desktop_dark_mode(open_page, key):
+    """Includes axe's colour-contrast rule, so every text in the dark palette is checked."""
+    page, _ = open_page(page_file(*key), **DESKTOP, bypass_csp=True, color_scheme="dark")
+    assert page.get_attribute("html", "data-theme") == "dark"
+    assert _axe_violations(page) == []
+
+
+@pytest.mark.parametrize("key", [("index", "de"), ("projects", "en"), ("cell-to-cloud", "en"), ("publications", "de")],
+                         ids=["de/index", "projects", "cell-to-cloud", "de/publications"])
+def test_accessibility_axe_phone_dark_mode_with_menu_open(open_page, key):
+    page, _ = open_page(page_file(*key), **PHONE, bypass_csp=True, color_scheme="dark")
+    assert _axe_violations(page) == []
+    page.click("#menuBtn")
     assert _axe_violations(page) == []
 
 
@@ -883,7 +1091,7 @@ def test_pages_are_complete_without_javascript(open_page, lang):
     heading = page.locator("#cert-h").bounding_box()
     assert heading["y"] >= 0 and heading["y"] >= header["y"] + header["height"], "heading covered by the header"
     assert page.locator("#phd-list li.extra").first.is_visible()
-    for hidden in (".toggle", ".js-hint", "#menuBtn", "#toTop"):
+    for hidden in (".toggle", ".js-hint", "#menuBtn", "#themeBtn", "#toTop"):
         assert not page.is_visible(hidden), hidden
 
 

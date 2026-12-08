@@ -1,7 +1,7 @@
 /* Loaded only when JavaScript is unavailable: show everything, hide controls that need scripting. */
 .t-item li.extra{display:list-item}
 .nojs-note{display:block;color:var(--muted)}
-.toggle,.js-hint,.filters,#skillCount,.pub-tools,.pub-count,.cell-card,.flow-card,#copyEmail,.cv-actions,.menu-btn,.to-top,.toast{display:none !important}
+.toggle,.js-hint,.filters,#skillCount,.pub-tools,.pub-count,.cell-card,.flow-card,#copyEmail,.cv-actions,.menu-btn,.theme-btn,.to-top,.toast{display:none !important}
 @media (max-width:900px){
   /* The menu cannot be toggled without scripting, so show it in place and let it scroll away. */
   :root{--header-h:0px}

@@ -30,6 +30,11 @@ The bucket, the CloudFront distribution and function, their policies and the dep
 - **Recruiter-first pages.** Home, Experience, Projects, Cell to cloud, Skills, Publications and a printable CV, each one click away in the menu.
   - The home page puts the headline, key results, an "At a glance" panel and the core stack above the fold.
   - Every skill group says where the skill was used.
+- **Light and dark mode.** A soft dark palette in the site's own hues.
+  - It follows the visitor's system setting until they choose with the moon or sun button in the header, then remembers that choice on their device.
+  - The theme is applied before the page is drawn, so there is no white flash, and a choice made in one tab applies to the others.
+  - Without JavaScript the site shows the light theme.
+  - Every text meets WCAG AA contrast in both themes, and printing always uses the light palette.
 - **English and German.** An `EN | DE` switch on every page leads to the same page in the other language (`/skills.html` ↔ `/de/skills.html`). Both are real pages, so search engines index them and they work without JavaScript.
 - **Interactive illustrations.**
   - *Dividing cell* (home): drag the slider to shrink the cell and watch the mitotic spindle scale, the subject of the Nature Communications paper.
@@ -41,7 +46,7 @@ The bucket, the CloudFront distribution and function, their policies and the dep
 - **Secure by default.**
   - A strict Content Security Policy: no inline code and no third-party requests.
   - Self-hosted fonts, which avoid the GDPR issue with Google Fonts.
-  - No cookies, analytics or tracking.
+  - No cookies, analytics or tracking. The only thing stored in the browser is the visitor's own theme choice (`localStorage`, key `theme`, value `light` or `dark`), and only after they press the theme button.
   - The S3 bucket is private and only CloudFront can read it, over HTTPS.
 - **Continuous delivery.** Every push to `main` that passes all tests is published to AWS automatically and then checked live. GitHub signs in to AWS with short-lived OpenID Connect tokens, so no AWS keys are stored anywhere.
 - **Accessible.** The target is WCAG 2.2 AA:
@@ -61,22 +66,28 @@ src/
 assets/
   css/site.css               all styles, including print
   css/noscript.css           fallback when JavaScript is off
+  js/theme.js                applies the saved or system colour theme before the page is drawn
   js/site.js                 interactions and illustrations (vanilla JS, no libraries)
-  img/                       portrait (metadata stripped), favicon, touch icon
+  img/                       portrait (metadata stripped), favicon, touch icon, and the
+                             architecture diagrams for the Projects page (wide and phone layout,
+                             light and dark, English and German)
   fonts/                     Literata + Public Sans (woff2) with their OFL licences
 scripts/build.py             builds the site into dist/ (Jinja2)
 scripts/deploy.sh            builds for the live address, uploads with the right content types and caching, invalidates
-scripts/check_live.py        checks the published site: HTTPS, redirects, security headers, pages, assets, no private files
+scripts/check_live.py        checks the published site: HTTPS, redirects, every security header exactly as in the
+                             template, pages, assets, no private files
 infra/cloudfront-s3-site.yaml  CloudFormation: S3 + CloudFront + security headers + folder and clean page URLs
 infra/github-deploy-role.yaml  CloudFormation: the IAM role GitHub Actions uses to publish (OpenID Connect, main branch only)
 docs/architecture.svg        the architecture diagram above (official AWS Architecture Icons)
 tests/                       pytest suite (static checks + Playwright browser tests)
 .github/workflows/tests.yml  builds and tests every push and pull request; publishes main to AWS
+requirements*.txt            the Python packages the project uses (top level)
+requirements*.lock           every package and dependency, pinned with SHA-256 hashes (what CI installs)
 LICENSE                      MIT licence for the code (see Licences below)
 ```
 
 `dist/` is the build output. It is not committed.
-- The build only ever replaces `dist/`, a new folder, or a folder that holds nothing but an earlier build. It refuses any other folder, so a mistyped `--out` cannot delete your work.
+- The build only ever replaces `dist/`, a new or empty folder, or a folder that holds its marker file `.cv-site-build`, which every build writes and the deploy never publishes. It refuses any other folder, so a mistyped `--out` cannot delete your work.
 - Only fonts, images, CSS, JavaScript and the font licences are copied from `assets/`. Anything else you keep there (notes, an original photo, `.DS_Store`) is never published.
 
 ## Build and preview locally
@@ -88,6 +99,8 @@ python scripts/build.py
 python -m http.server --directory dist 8000
 # then open http://localhost:8000/ (English) or http://localhost:8000/de/ (German)
 ```
+
+You can also open `dist/index.html` straight from disk: every link names its page file, so the menu, the language switch and the theme button work there too. The local server is closer to the live site, though. On the live site the CloudFront Function shows `/index.html` as the clean `/`.
 
 ## Updating content
 
@@ -103,6 +116,13 @@ python -m http.server --directory dist 8000
 - **First-author papers:** first-author and co-first-author papers carry `data-first="1"`.
 - **Content Security Policy:** if it ever needs to change, change it in `infra/cloudfront-s3-site.yaml` **and** in the `<meta http-equiv="Content-Security-Policy">` tag of `src/base.html` and `src/404.html`. A test enforces that they match.
 - **"Last updated":** update the date in `src/strings.json` when the content changes.
+- **Dependencies:** change a version in `requirements.txt` or `requirements-dev.txt`, then refresh the lock files with [uv](https://docs.astral.sh/uv/):
+
+  ```bash
+  uv pip compile requirements.txt --universal --generate-hashes --no-header --python-version 3.12 -o requirements.lock
+  uv pip compile requirements-dev.txt --universal --generate-hashes --no-header --python-version 3.12 -o requirements-dev.lock
+  ```
+
 - **Publishing:** push to `main`. GitHub Actions runs every test, publishes the site and checks it live (see *Automatic deploy* below). To publish by hand instead, run `python scripts/build.py && python -m pytest`, then `scripts/deploy.sh`.
 
 ## Tests
@@ -124,9 +144,11 @@ The suite builds the site into a temporary folder and serves it through a local 
   - No English interface text is left on German pages.
 - **Security:**
   - No inline scripts, styles or event handlers; the page CSP matches the CloudFront policy.
+  - Browser storage holds nothing but the visitor's validated theme choice; no cookies, `sessionStorage` or network calls from scripts.
   - Template hardening and `cfn-lint`.
   - No third-party resources and no dangerous JavaScript.
   - Interface text is escaped by the build.
+- **Colour theme:** both palettes meet WCAG AA contrast for every text colour on every background, and the dark palette is soft (no pure black or white).
 - **Content and privacy:**
   - Consistent email and LinkedIn URLs, well-formed DOIs, counters that match the content.
   - No EXIF data in the portrait.
@@ -134,7 +156,8 @@ The suite builds the site into a temporary folder and serves it through a local 
 - **Tooling:**
   - The build refuses unsafe site addresses, publishes only known asset types and never deletes anything but an earlier build.
   - A dry run of `deploy.sh` with a stand-in for the `aws` command, including the rule that files are only removed from the stack's own bucket.
-  - GitHub Actions are pinned to commit SHAs, and Python packages are pinned to exact versions.
+  - GitHub Actions are pinned to commit SHAs (Dependabot proposes updates weekly), and no workflow uses triggers that would run outside input with the main branch's AWS access.
+  - Every Python package, including dependencies of dependencies, is pinned with its SHA-256 hash in `requirements.lock` and `requirements-dev.lock`, and CI installs only with `--require-hashes`.
   - The deploy job only runs on `main` after every test has passed, uses no stored keys, and its AWS role can do nothing but publish.
   - The live-site check accepts a correctly hosted copy and reports a misconfigured one.
 
@@ -163,7 +186,13 @@ The suite builds the site into a temporary folder and serves it through a local 
   - Reduced motion.
   - The animation keeps running while its controls or results table are on screen.
   - Resizing never changes the counters.
-- **Accessibility:** an axe-core audit of every page, plus checks that every control is reachable with the keyboard.
+- **Colour theme:**
+  - It follows the system setting, and the button switches it in both languages.
+  - The choice carries across pages and reloads and is set before the page is drawn.
+  - A tampered stored value is ignored, and the button still works when storage is blocked.
+  - Printing uses the light palette, and the illustrations follow the theme.
+- **Architecture diagram:** the Projects page loads the right variant for the theme and screen, and the full-size diagram opens under the Content Security Policy without violations.
+- **Accessibility:** an axe-core audit of every page in light and dark mode (including colour contrast), plus checks that every control is reachable with the keyboard.
 - **Without JavaScript:** the pages are complete.
 
 ## Deploy to AWS (S3 + CloudFront)
@@ -252,7 +281,7 @@ ACM renews the certificate automatically as long as the validation records stay 
 
 **Check the result.**
 - `curl -sI <SiteUrl>` should show the security headers.
-- `curl -sI <SiteUrl>de` should answer `301` with `location: /de/`, and `curl -sI <SiteUrl>cv` with `location: /cv.html`.
+- `curl -sI <SiteUrl>de` should answer `301` with `location: /de/`, `curl -sI <SiteUrl>cv` with `location: /cv.html`, and `curl -sI <SiteUrl>index.html` with `location: /`.
 - [Mozilla HTTP Observatory](https://developer.mozilla.org/en-US/observatory) or [securityheaders.com](https://securityheaders.com) should grade the site A or better.
 
 **Cost.** A personal site of this size normally stays within the AWS Free Tier for CloudFront, CloudFront Functions and S3.
@@ -298,6 +327,7 @@ Pull requests and other branches are tested but never published. Two deploys nev
 
 A publicly reachable site with a professional purpose may need an *Impressum* (§ 5 DDG) and a short privacy notice (*Datenschutzerklärung*).
 - The site itself sets no cookies and loads nothing from third parties.
+- When a visitor presses the theme button, their choice is kept in the browser's `localStorage`. This only serves a function the visitor asked for, so it is generally treated as strictly necessary (§ 25 (2) TDDDG). Mention it in the privacy notice anyway.
 - CloudFront access logging is off by default. If you turn it on, mention it in the privacy notice.
 
 Please check the requirements for your situation; this is not legal advice.
@@ -307,5 +337,5 @@ Please check the requirements for your situation; this is not legal advice.
 - **Code:** the HTML structure, CSS, JavaScript, build and deploy scripts, tests and CloudFormation template are released under the [MIT licence](LICENSE). You are welcome to reuse them for your own site.
 - **Personal content:** the CV text, career history and other personal details in `src/en/` and `src/de/` are © Chukwuebuka William Okafornta, all rights reserved. They are not covered by the MIT licence.
 - **Portrait:** `assets/img/portrait.jpg` is not covered by the MIT licence and may not be reused.
-- **Architecture diagram:** `docs/architecture.svg` uses the official [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/), © Amazon Web Services, as AWS permits for architecture diagrams. The icons are not covered by the MIT licence.
+- **Architecture diagrams:** `docs/architecture.svg` and `assets/img/architecture-*.svg` use the official [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/), © Amazon Web Services, as AWS permits for architecture diagrams. The icons are not covered by the MIT licence.
 - **Fonts:** [Literata](https://github.com/googlefonts/literata) and [Public Sans](https://github.com/uswds/public-sans), SIL Open Font License 1.1. The licence texts are in `assets/fonts/`.

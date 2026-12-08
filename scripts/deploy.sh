@@ -49,7 +49,8 @@ trap 'rm -rf "$DIST"' EXIT
 echo "Building the site for $SITE_URL ..."
 "$PYTHON" scripts/build.py --out "$DIST/site" --site-url "$SITE_URL"
 cd "$DIST/site"
-for required in index.html de/index.html 404.html robots.txt sitemap.xml assets/css/site.css assets/js/site.js; do
+rm -f .cv-site-build   # build bookkeeping, never published
+for required in index.html de/index.html 404.html robots.txt sitemap.xml assets/css/site.css assets/js/theme.js assets/js/site.js; do
   [[ -f "$required" ]] || { echo "Build output is missing $required." >&2; exit 1; }
 done
 # Publish only the file types below. Anything else in the build is a mistake.

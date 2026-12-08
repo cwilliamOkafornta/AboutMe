@@ -208,6 +208,17 @@ def test_internal_links_and_assets_exist(site, docs, key):
             assert file.is_file(), f"{page_path} line {el.line}: {url} does not exist"
 
 
+@pytest.mark.parametrize("key", ALL_PAGES, ids=PAGE_IDS)
+def test_internal_links_name_a_file_so_the_site_works_from_disk(docs, key):
+    """A link to a folder ("./", "de/") only works through a web server; opened from disk the browser
+    shows an error. Links therefore name the page file; CloudFront turns /index.html into the clean "/"."""
+    for a in find(docs[key], "a"):
+        href = a.get("href", "")
+        if href and not urlparse(href).scheme and not href.startswith(("#", "mailto:")):
+            path = href.split("#")[0].split("?")[0]
+            assert path and not path.endswith("/") and path not in (".", ".."), f"line {a.line}: link to a folder {href!r}"
+
+
 @pytest.mark.parametrize("key", ALL_WITH_404, ids=IDS_WITH_404)
 def test_html_comments_are_only_section_markers(docs, key):
     for comment in docs[key].comments:
@@ -400,14 +411,32 @@ def test_no_third_party_resources(docs, key):
             assert not urlparse(url).scheme and not url.startswith("//"), f"line {el.line}: third-party resource {url}"
 
 
-def test_javascript_avoids_dangerous_sinks():
-    js = (ROOT / "assets/js/site.js").read_text(encoding="utf-8")
+@pytest.mark.parametrize("script", ["site.js", "theme.js"])
+def test_javascript_avoids_dangerous_sinks(script):
+    js = (ROOT / "assets/js" / script).read_text(encoding="utf-8")
     assert '"use strict"' in js
     for pattern in (r"\.innerHTML\b", r"\.outerHTML\b", r"insertAdjacentHTML", r"document\.write",
                     r"\beval\s*\(", r"new\s+Function\s*\(", r"setTimeout\s*\(\s*['\"]", r"setInterval\s*\(\s*['\"]",
-                    r"setAttribute\(\s*['\"](style|on\w+|href|src)", r"localStorage", r"sessionStorage", r"document\.cookie",
-                    r"\bfetch\s*\(", r"XMLHttpRequest", r"WebSocket", r"postMessage", r"location\s*=", r"\.src\s*="):
-        assert not re.search(pattern, js), f"site.js uses {pattern}"
+                    r"setAttribute\(\s*['\"](style|on\w+|href|src)", r"sessionStorage", r"document\.cookie", r"indexedDB",
+                    r"\bfetch\s*\(", r"XMLHttpRequest", r"WebSocket", r"postMessage", r"location\s*=", r"\.src\s*=",
+                    r"navigator\.sendBeacon", r"importScripts"):
+        assert not re.search(pattern, js), f"{script} uses {pattern}"
+
+
+def test_browser_storage_holds_only_the_visitors_theme_choice():
+    """The one thing the site may store is the theme the visitor picked: no cookies, no tracking.
+    Every read must be validated against the two allowed values."""
+    uses = []
+    for script in ("site.js", "theme.js"):
+        js = (ROOT / "assets/js" / script).read_text(encoding="utf-8")
+        uses += [(script, m.group(1), m.group(2)) for m in re.finditer(r"localStorage\.(\w+)\(([^)]*)\)", js)]
+        assert js.count("localStorage") == len(re.findall(r"localStorage\.(getItem|setItem)\(", js)), script
+        if "getItem" in js:
+            assert re.search(r'(value|theme) !?={2,3} "light" (&&|\|\|) \1 !?={2,3} "dark"', js), f"{script} must validate what it reads"
+    assert uses, "the theme choice is stored"
+    for script, method, args in uses:
+        assert method in ("getItem", "setItem"), (script, method)
+        assert args.startswith('"theme"'), f"{script} stores something other than the theme: {args}"
 
 
 def test_css_media_blocks_are_not_duplicated():
@@ -447,14 +476,137 @@ FORBIDDEN = re.compile(
     re.I,
 )
 HIDDEN_CHARS = re.compile("[­​-‏‪-‮⁠-⁤⁦-⁩﻿\U000e0000-\U000e007f]")
-PRIVATE = re.compile(r"\+49|\+234|birth", re.I)
+# Kinds of private detail that must never be published (home address, phone, birth date). The patterns
+# are generic on purpose: this file is public, so it must not contain the real values it protects.
+PRIVATE = re.compile(
+    r"\b\d{5}\s+[A-ZÄÖÜ][a-zäöüß]{2,}"                     # postcode followed by a town
+    r"|(?<![\w./-])\+\d{2,3}[\s/-]?\(?\d{2,5}\)?[\s/-]?\d{3,}"   # international phone number
+    r"|(?<![\w./-])0\d{2,5}[\s/-]\d{4,}"                       # German phone number (not part of a DOI)
+    r"|\b\w*stra(ss|ß)e\s+\d+|\bstr\.\s*\d+"                   # street address
+    r"|\bbirth|\bborn on\b|\bgeboren\b|\bgeburts",            # date of birth
+    re.I)
 
 
 def _published_and_source_files():
     files = [ROOT / "assets/css/site.css", ROOT / "assets/css/noscript.css", ROOT / "assets/js/site.js",
-             ROOT / "assets/img/favicon.svg", SRC / "strings.json", ROOT / "README.md", ROOT / "docs/architecture.svg"]
+             ROOT / "assets/img/favicon.svg", SRC / "strings.json", ROOT / "README.md", ROOT / "docs/architecture.svg",
+             ROOT / "assets/js/theme.js"]
+    files += sorted((ROOT / "assets/img").glob("architecture-*.svg"))
     files += sorted(SRC.rglob("*.html")) + sorted(SRC.glob("*.xml"))
     return files
+
+
+# ---------- Colour theme ----------
+
+def _css_tokens(block):
+    return {name: value.strip() for name, value in re.findall(r"--([\w-]+):([^;]+);", block)}
+
+
+def _palettes():
+    css = (ROOT / "assets/css/site.css").read_text(encoding="utf-8")
+    light = _css_tokens(re.search(r":root\{(.*?)\n\}", css, re.S).group(1))
+    dark_block = re.search(r'@media screen\{\s*:root\[data-theme="dark"\]\{(.*?)\}', css, re.S)
+    assert dark_block, "the dark palette lives in a screen-only block, so print stays light"
+    return {"light": light, "dark": {**light, **_css_tokens(dark_block.group(1))}}
+
+
+def _contrast(a, b):
+    def luminance(hex_colour):
+        r, g, b_ = (int(hex_colour.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4))
+        channel = lambda c: c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b_)
+    high, low = sorted((luminance(a), luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_palette_contrast_meets_wcag_aa(theme):
+    colours = _palettes()[theme]
+    for text in ("ink", "muted", "sage-ink", "lav-ink"):
+        for background in ("bg", "surface", "mist", "lav-soft"):
+            ratio = _contrast(colours[text], colours[background])
+            assert ratio >= 4.5, f"{theme}: --{text} on --{background} is {ratio:.2f}:1"
+    pairs = [("on-accent", "sage-ink", 4.5), ("on-accent", "sage-deep", 4.5), ("alert-ink", "flag-bg", 4.5),
+             ("bg", "ink", 4.5), ("field", "surface", 3.0), ("lav-ink", "bg", 3.0)]
+    for fg, bg, need in pairs:
+        ratio = _contrast(colours[fg], colours[bg])
+        assert ratio >= need, f"{theme}: --{fg} on --{bg} is {ratio:.2f}:1 (needs {need})"
+
+
+def test_dark_palette_is_soft_not_harsh():
+    dark = _palettes()["dark"]
+    assert dark["bg"].upper() not in ("#000000", "#000") and _contrast(dark["bg"], "#000000") > 1.15, "not pure black"
+    assert dark["ink"].upper() != "#FFFFFF" and _contrast(dark["ink"], dark["bg"]) < 15, "off-white text, not glaring"
+
+
+@pytest.mark.parametrize("key", ALL_WITH_404, ids=IDS_WITH_404)
+def test_theme_script_runs_in_head_before_the_stylesheet(docs, key):
+    """theme.js must block rendering briefly, so the saved theme is set before anything is drawn."""
+    elements = docs[key].elements
+    order = [i for i, el in enumerate(elements) if el.tag == "body"]
+    theme = [i for i, el in enumerate(elements) if el.tag == "script" and "js/theme.js" in el.get("src", "")]
+    sheet = [i for i, el in enumerate(elements) if el.tag == "link" and el.get("rel") == "stylesheet"]
+    assert len(theme) == 1 and theme[0] < sheet[0] < order[0]
+    script = elements[theme[0]]
+    assert "defer" not in script.attrs and "async" not in script.attrs
+
+
+# ---------- Architecture diagram on the Projects page ----------
+
+CARD_DIAGRAMS = sorted((ROOT / "assets/img").glob("architecture-*.svg"))
+
+
+def test_every_card_diagram_variant_exists():
+    names = {p.name for p in CARD_DIAGRAMS}
+    expected = {f"architecture-{layout}-{lang}-{theme}.svg" for layout in ("wide", "narrow") for lang in LANGS for theme in ("light", "dark")}
+    assert names == expected
+
+
+@pytest.mark.parametrize("path", CARD_DIAGRAMS, ids=lambda p: p.name)
+def test_card_diagrams_are_self_contained_and_work_under_the_csp(path):
+    text = path.read_text(encoding="utf-8")
+    root = ElementTree.fromstring(text)
+    ns = "{http://www.w3.org/2000/svg}"
+    assert root.get("role") == "img" and root.find(ns + "title").text and len(root.find(ns + "desc").text) > 200
+    for el in root.iter():
+        # No <style>: opened on its own, the SVG gets the site's CSP (style-src 'self'), which blocks inline styles.
+        assert el.tag not in (ns + "script", ns + "style", ns + "foreignObject", ns + "image", ns + "a"), el.tag
+        assert "style" not in el.attrib and not any(name.startswith("on") for name in el.attrib)
+        assert not any(name.endswith("href") for name in el.attrib), "no links or external references"
+    for service in ("Amazon CloudFront", "Amazon S3", "AWS Certificate Manager", "AWS STS", "IAM role"):
+        assert f'data-name="{service}"' in text, service
+    lang, theme = path.stem.split("-")[2:4]
+    background = root.find(ns + "rect").get("fill")
+    assert background == ("#FFFFFF" if theme == "light" else "#242D31"), "matches the card surface of its theme"
+    german = "Besucher" in text
+    assert german == (lang == "de"), "the labels are in the page's language"
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_projects_page_shows_the_architecture_and_links_to_the_source(docs, lang):
+    doc = docs[("projects", lang)]
+    figures = find(doc, "figure", class_="proj-figure")
+    assert len(figures) == 1
+    sources = [el.get("srcset") for el in find(doc, "source")]
+    images = [el.get("src") for el in find(doc, "img") if "architecture-" in el.get("src", "")]
+    assert sorted(images) == sorted(f"assets/img/architecture-wide-{lang}-{t}.svg".replace("assets", "../assets" if lang == "de" else "assets") for t in ("light", "dark"))
+    assert sorted(sources) == sorted(i.replace("-wide-", "-narrow-") for i in images)
+    for media in (el.get("media") for el in find(doc, "source")):
+        # The tall layout wherever the card is narrow: phones and small tablets, and laptops where the sidebar takes room.
+        assert media == "(max-width: 760px), (min-width: 901px) and (max-width: 1140px)"
+    repo = "https://github.com/cwilliamOkafornta/AboutMe"
+    assert any(a.get("href") == repo for a in find(doc, "a")), "the Source code link points to this repository"
+    remote = subprocess.run(["git", "-C", str(ROOT), "remote", "get-url", "origin"], capture_output=True, text=True).stdout.strip()
+    if remote:
+        assert remote.removesuffix(".git").split(":")[-1].endswith("cwilliamOkafornta/AboutMe")
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_cv_page_leaves_out_the_diagram(docs, lang):
+    doc = docs[("cv", lang)]
+    assert not find(doc, "figure", class_="proj-figure")
+    assert not any("architecture-" in a.get("href", "") for a in find(doc, "a")), "a printed CV cannot follow a diagram link"
+    assert any(a.get("href") == "https://github.com/cwilliamOkafornta/AboutMe" for a in find(doc, "a"))
 
 
 def test_architecture_diagram_is_self_contained_accessible_and_in_the_readme():
@@ -627,8 +779,19 @@ def test_build_only_replaces_a_folder_that_holds_an_earlier_build(tmp_path):
     with pytest.raises(SystemExit):
         build.build(other)
     assert (other / "todo.txt").read_text() == "keep me"
+    # A folder that merely looks like a build (same top-level names) is not one.
+    lookalike = tmp_path / "other-site"
+    (lookalike / "assets/img").mkdir(parents=True)
+    (lookalike / "de").mkdir()
+    (lookalike / "index.html").write_text("<p>someone else's page</p>")
+    (lookalike / "assets/img/original-photo.heic").write_text("private")
+    (lookalike / "de/notes.md").write_text("keep me")
+    with pytest.raises(SystemExit):
+        build.build(lookalike)
+    assert (lookalike / "de/notes.md").read_text() == "keep me"
     out = build.build(tmp_path / "site")   # a new folder
-    build.build(out)                       # an earlier build may be replaced
+    assert (out / build.MARKER).is_file()
+    build.build(out)                       # an earlier build (it holds the marker) may be replaced
     assert (out / "index.html").is_file()
 
 
@@ -733,6 +896,23 @@ def test_github_actions_are_pinned_and_least_privilege():
     assert "pull_request_target" not in workflow
 
 
+@pytest.mark.parametrize("workflow", sorted((ROOT / ".github/workflows").glob("*.y*ml")), ids=lambda p: p.name)
+def test_no_workflow_runs_untrusted_code_with_main_branch_privileges(workflow):
+    """The AWS role trusts any job on main. Triggers that run on main's ref for outside input
+    (comments, forks' pull requests, other workflows) would inherit that trust, so none may be used,
+    and only the deploy job in tests.yml may ask for a sign-in token."""
+    text = workflow.read_text(encoding="utf-8")
+    for trigger in ("pull_request_target", "issue_comment", "workflow_run", "discussion", "pull_request_review"):
+        assert not re.search(rf"^\s+{trigger}:", text, re.M), f"{workflow.name} uses {trigger}"
+    if workflow.name != "tests.yml":
+        assert "id-token" not in text, f"{workflow.name} must not request an AWS sign-in token"
+
+
+def test_dependabot_keeps_the_pinned_actions_current():
+    config = (ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
+    assert "package-ecosystem: github-actions" in config and "interval: weekly" in config
+
+
 def test_automatic_deploy_is_gated_and_uses_no_stored_keys():
     workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
     test_job, _, deploy_job = workflow.partition("\n  deploy:\n")
@@ -772,6 +952,34 @@ def test_python_dependencies_are_pinned():
             line = line.split("#")[0].strip()
             if line and not line.startswith("-r"):
                 assert re.fullmatch(r"[A-Za-z0-9_.-]+==[\w.]+", line), f"{name}: {line} is not pinned"
+
+
+@pytest.mark.parametrize("source, lock", [("requirements.txt", "requirements.lock"), ("requirements-dev.txt", "requirements-dev.lock")])
+def test_lock_files_pin_every_package_with_hashes(source, lock):
+    """CI installs only from the lock files with --require-hashes, so a dependency of a dependency
+    can never change underneath a build that holds AWS credentials."""
+    text = (ROOT / lock).read_text(encoding="utf-8")
+    entries = re.findall(r"^([A-Za-z0-9_.-]+)==([\w.]+)((?:\s*;[^\\\n]*)?)((?:\s*\\\n\s+--hash=sha256:[0-9a-f]{64})+)", text, re.M)
+    assert entries, f"{lock} lists no packages"
+    packages = {name.lower().replace("_", "-"): version for name, version, _, _ in entries}
+    assert len(entries) == len(re.findall(r"^[A-Za-z0-9_.-]+==", text, re.M)), "every package has at least one hash"
+    assert not re.search(r"^[A-Za-z0-9_.-]+(?!==)[<>~!]=", text, re.M)
+    top = {}
+    for name in (source, "requirements.txt"):
+        for line in (ROOT / name).read_text().splitlines():
+            line = line.split("#")[0].strip()
+            if "==" in line:
+                package, version = line.split("==")
+                top[package.lower().replace("_", "-")] = version
+    for package, version in top.items():
+        if source == "requirements.txt" and package not in ("jinja2",):
+            continue
+        assert packages.get(package) == version, f"{lock} pins {package} {packages.get(package)}, {source} says {version}"
+    workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+    assert f"pip install --require-hashes" in workflow and lock in workflow
+    assert not re.search(r"pip install (?!--require-hashes)", workflow), "every install in CI is hash-checked"
+
+
 
 
 def test_gitignore_keeps_private_and_generated_files_out():

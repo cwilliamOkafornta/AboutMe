@@ -49,6 +49,7 @@
   /* ---------- Interface text (English defaults, overridden by the page) ---------- */
   var T = {
     locale: "en-GB", menu: "Menu", close: "Close", copied: "Email address copied",
+    toDark: "Switch to dark mode", toLight: "Switch to light mode",
     skillsAll: "Showing all {n} skill groups", skillsSome: "Showing {shown} of {n} skill groups",
     pubsAll: "Showing all {n} peer-reviewed papers", pubsSome: "Showing {shown} of {n} papers",
     cellFull: "Cell at full size.", cellPct: "Cell at {v}% of full size.", cellValue: "{v}% of full size",
@@ -106,18 +107,57 @@
     if ("ResizeObserver" in window) new ResizeObserver(measure).observe(side);
   }
 
+  /* ---------- Colour theme ---------- */
+  // theme.js has already applied the saved or system theme; this wires up the header button.
+  // The only thing ever stored is the visitor's own choice, "light" or "dark", under "theme".
+  function initTheme() {
+    var root = doc.documentElement;
+    var btn = byId("themeBtn");
+    var label = btn && btn.querySelector(".theme-label");
+    var systemDark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    var bar = doc.querySelector('meta[name="theme-color"]');
+    function saved() {
+      try {
+        var value = window.localStorage.getItem("theme");
+        return value === "light" || value === "dark" ? value : null;
+      } catch (e) { return null; }
+    }
+    function current() { return saved() || (systemDark && systemDark.matches ? "dark" : "light"); }
+    function apply(theme) {
+      root.setAttribute("data-theme", theme);
+      if (bar) bar.setAttribute("content", theme === "dark" ? "#20292C" : "#EAF2EF");
+      if (!btn) return;
+      var text = theme === "dark" ? T.toLight : T.toDark;
+      if (label) label.textContent = text;
+      btn.setAttribute("title", text);
+    }
+    apply(current());
+    // Follow the system setting until the visitor makes a choice.
+    onMedia(systemDark, function () { if (!saved()) apply(current()); });
+    // A choice made in another tab, or a page restored by the Back button, shows the current choice.
+    window.addEventListener("storage", function (e) { if (e.key === "theme" || e.key === null) apply(current()); });
+    window.addEventListener("pageshow", function (e) { if (e.persisted) apply(current()); });
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      apply(next);
+      try { window.localStorage.setItem("theme", next); } catch (e) { /* not saved: still applies to this page */ }
+    });
+  }
+
   /* ---------- Mobile menu ---------- */
   function initMenu() {
     var btn = byId("menuBtn");
     var nav = byId("site-nav");
     var header = doc.querySelector(".side");
     if (!btn || !nav) return;
+    var label = btn.querySelector(".menu-label") || btn;
     var mq = window.matchMedia ? window.matchMedia("(max-width: 900px)") : null;
 
     function setOpen(open, returnFocus) {
       nav.classList.toggle("open", open);
       btn.setAttribute("aria-expanded", String(open));
-      btn.textContent = open ? T.close : T.menu;
+      label.textContent = open ? T.close : T.menu;
       if (!open && returnFocus) btn.focus();
     }
     btn.addEventListener("click", function () { setOpen(!nav.classList.contains("open"), false); });
@@ -281,17 +321,16 @@
     var replay = byId("replay");
     if (!svg || !slider || !out || !replay) return;
 
-    var C = { mem: "#B9B1E6", fill: "#F1EFFC", mt: "#8FC1B5", mtDark: "#3A7365", chr: "#E9A9A1", chrDark: "#C97F76", ast: "#CFE3DD" };
     var cx = 200, cy = 125, i;
     clear(svg);
-    var membrane = svgEl("ellipse", { cx: cx, cy: cy, fill: C.fill, stroke: C.mem, "stroke-width": 2.5 }, svg);
+    var membrane = svgEl("ellipse", { "class": "sp-cell", cx: cx, cy: cy, "stroke-width": 2.5 }, svg);
     var astral = [], interpolar = [], kinetochore = [], chromosomes = [], centrosomes = [];
-    for (i = 0; i < 14; i++) astral.push(svgEl("line", { stroke: C.ast, "stroke-width": 1.6, "stroke-linecap": "round" }, svg));
-    for (i = 0; i < 10; i++) interpolar.push(svgEl("path", { fill: "none", stroke: C.mt, "stroke-width": 1.4, opacity: 0.75 }, svg));
-    for (i = 0; i < 8; i++) kinetochore.push(svgEl("line", { stroke: C.mt, "stroke-width": 1.8, "stroke-linecap": "round" }, svg));
-    for (i = 0; i < 8; i++) chromosomes.push(svgEl("rect", { width: 8, rx: 4, fill: C.chr, stroke: C.chrDark, "stroke-width": 1 }, svg));
+    for (i = 0; i < 14; i++) astral.push(svgEl("line", { "class": "sp-aster", "stroke-width": 1.6, "stroke-linecap": "round" }, svg));
+    for (i = 0; i < 10; i++) interpolar.push(svgEl("path", { "class": "sp-mt", fill: "none", "stroke-width": 1.4, opacity: 0.75 }, svg));
+    for (i = 0; i < 8; i++) kinetochore.push(svgEl("line", { "class": "sp-mt", "stroke-width": 1.8, "stroke-linecap": "round" }, svg));
+    for (i = 0; i < 8; i++) chromosomes.push(svgEl("rect", { "class": "sp-chr", width: 8, rx: 4, "stroke-width": 1 }, svg));
     for (i = 0; i < 2; i++) {
-      centrosomes.push([svgEl("circle", { cy: cy, fill: C.ast }, svg), svgEl("circle", { cy: cy, fill: C.mtDark }, svg)]);
+      centrosomes.push([svgEl("circle", { "class": "sp-aster-dot", cy: cy }, svg), svgEl("circle", { "class": "sp-pole", cy: cy }, svg)]);
     }
 
     var phase = 0, size = 1, raf = 0, timer = 0;
@@ -539,19 +578,18 @@
       var ig = iconGroup(g, x, y, size), r, c;
       if (key === "mic") {
         svgEl("circle", { "class": "node-bg", cx: 0, cy: 0, r: 24 }, ig);
-        svgEl("ellipse", { cx: 0, cy: 0, rx: 14, ry: 9.5, fill: "#F1EFFC", stroke: "#B9B1E6", "stroke-width": 1.5 }, ig);
-        svgEl("line", { x1: -8, y1: 0, x2: 8, y2: 0, stroke: "#8FC1B5", "stroke-width": 1.5 }, ig);
-        svgEl("circle", { cx: -8, cy: 0, r: 2.2, fill: "#3A7365" }, ig);
-        svgEl("circle", { cx: 8, cy: 0, r: 2.2, fill: "#3A7365" }, ig);
-        svgEl("rect", { x: -3.4, y: -3.5, width: 2.4, height: 7, rx: 1.2, fill: "#E9A9A1" }, ig);
-        svgEl("rect", { x: 1, y: -3.5, width: 2.4, height: 7, rx: 1.2, fill: "#E9A9A1" }, ig);
+        svgEl("ellipse", { "class": "ic-cell", cx: 0, cy: 0, rx: 14, ry: 9.5, "stroke-width": 1.5 }, ig);
+        svgEl("line", { "class": "ic-mt", x1: -8, y1: 0, x2: 8, y2: 0, "stroke-width": 1.5 }, ig);
+        svgEl("circle", { "class": "ic-pole", cx: -8, cy: 0, r: 2.2 }, ig);
+        svgEl("circle", { "class": "ic-pole", cx: 8, cy: 0, r: 2.2 }, ig);
+        svgEl("rect", { "class": "ic-chr", x: -3.4, y: -3.5, width: 2.4, height: 7, rx: 1.2 }, ig);
+        svgEl("rect", { "class": "ic-chr", x: 1, y: -3.5, width: 2.4, height: 7, rx: 1.2 }, ig);
       } else if (key === "zarr") {
         square(ig);
-        var shades = ["#F0EEFB", "#C7C1EB", "#B9B1E6", "#5B5296"];
         var grid = [[0, 1, 1, 0], [1, 2, 3, 1], [1, 3, 2, 1], [0, 1, 1, 0]];
         for (r = 0; r < 4; r++) {
           for (c = 0; c < 4; c++) {
-            svgEl("rect", { x: -17 + c * 9, y: -17 + r * 9, width: 7, height: 7, rx: 1, fill: shades[grid[r][c]], "fill-opacity": grid[r][c] === 3 ? 0.8 : 1 }, ig);
+            svgEl("rect", { "class": "ic-z" + grid[r][c], x: -17 + c * 9, y: -17 + r * 9, width: 7, height: 7, rx: 1, "fill-opacity": grid[r][c] === 3 ? 0.8 : 1 }, ig);
           }
         }
       } else if (key === "s3") {
@@ -569,7 +607,7 @@
         sqsFill = svgEl("rect", { "class": "meter-fill", x: 8, y: 15, width: 7, height: 0, rx: 2 }, ig);
       } else if (key === "table") {
         svgEl("rect", { "class": "node-bg", x: -26, y: -22, width: 52, height: 44, rx: 9 }, ig);
-        svgEl("rect", { x: -17, y: -13, width: 34, height: 7, rx: 1.5, fill: "#8FC1B5" }, ig);
+        svgEl("rect", { "class": "ic-head", x: -17, y: -13, width: 34, height: 7, rx: 1.5 }, ig);
         [-3, 4, 11].forEach(function (yy) { svgEl("line", { "class": "grid-line", x1: -17, y1: yy, x2: 17, y2: yy }, ig); });
         [-6, 5].forEach(function (xx) { svgEl("line", { "class": "grid-line", x1: xx, y1: -6, x2: xx, y2: 14 }, ig); });
       } else if (key === "db") {
@@ -582,7 +620,7 @@
         square(ig);
         svgEl("path", { "class": "glyph", d: "M-15 -14 V13 H16" }, ig);
         dashBars = [0, 1, 2, 3].map(function (b) {
-          return svgEl("rect", { x: -10 + b * 7, y: 11, width: 5, height: 0, rx: 1, fill: b % 2 ? "#3A7365" : "#8FC1B5" }, ig);
+          return svgEl("rect", { "class": b % 2 ? "ic-bar alt" : "ic-bar", x: -10 + b * 7, y: 11, width: 5, height: 0, rx: 1 }, ig);
         });
       } else if (key === "ml") {
         square(ig);
@@ -1060,7 +1098,7 @@
   }
 
   function init() {
-    [initHeaderOffset, initMenu, initToTop, initRoleToggles, initSkillFilters, initPublications, initContact, initSpindle, initFlow].forEach(safe);
+    [initTheme, initHeaderOffset, initMenu, initToTop, initRoleToggles, initSkillFilters, initPublications, initContact, initSpindle, initFlow].forEach(safe);
   }
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", init);
   else init();

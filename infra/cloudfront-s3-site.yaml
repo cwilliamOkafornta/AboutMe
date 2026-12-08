@@ -90,7 +90,7 @@ Resources:
       Name: !Sub "${AWS::StackName}-directory-index"
       AutoPublish: true
       FunctionConfig:
-        Comment: Folder and clean URLs (/de to /de/, /cv to /cv.html) and www to the main domain
+        Comment: Clean URLs (/de to /de/, /cv to /cv.html, /index.html to /) and www to the main domain
         Runtime: cloudfront-js-2.0
       # tests/test_e2e.py runs this exact code against sample requests.
       FunctionCode: !Sub |
@@ -114,6 +114,14 @@ Resources:
             return request;
           }
           var last = uri.substring(uri.lastIndexOf('/') + 1);
+          if (last === 'index.html') {
+            // Links name index.html so the site also works from disk; show the clean address instead.
+            return {
+              statusCode: 301,
+              statusDescription: 'Moved Permanently',
+              headers: { location: { value: uri.substring(0, uri.length - last.length) } }
+            };
+          }
           if (last.indexOf('.') === -1) {
             // "/de" is the German folder; any other name is a page: "/cv" -> "/cv.html".
             var target = uri === '/de' ? '/de/' : uri + '.html';
@@ -180,7 +188,9 @@ Resources:
         CustomHeadersConfig:
           Items:
             - Header: Permissions-Policy
-              Value: "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), browsing-topics=()"
+              # Only features current browsers recognise: an unknown one (such as the retired
+              # browsing-topics) makes Chrome log a warning on every page.
+              Value: "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
               Override: true
             - Header: Cross-Origin-Opener-Policy
               Value: same-origin

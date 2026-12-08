@@ -28,12 +28,14 @@ DIST = ROOT / "dist"
 LANGS = ("en", "de")
 # Order of the main navigation. "cv" is reached from the CV button as well.
 PAGES = ("index", "experience", "projects", "cell-to-cloud", "skills", "publications", "cv")
-HASHED_ASSETS = ("css/site.css", "css/noscript.css", "js/site.js")
+HASHED_ASSETS = ("css/site.css", "css/noscript.css", "js/theme.js", "js/site.js")
 # Only these file types are published from assets/. Anything else (notes, an
 # unstripped photo, .DS_Store, Thumbs.db) stays private.
 ASSET_TYPES = (".css", ".js", ".woff2", ".txt", ".svg", ".png", ".jpg")
 HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+")
 SAFE_PATH = re.compile(r"/[A-Za-z0-9._~/-]*")
+# Written into every build. A folder is only ever replaced when it holds this file (or is dist/, new or empty).
+MARKER = ".cv-site-build"
 
 
 def content_hash(path: Path) -> str:
@@ -46,12 +48,23 @@ def page_path(page: str, lang: str) -> str:
     return folder if page == "index" else f"{folder}{page}.html"
 
 
+def page_file(page: str, lang: str) -> str:
+    """The file a page is written to, e.g. 'de/index.html' (page_path() gives its public address)."""
+    path = page_path(page, lang)
+    return path + "index.html" if path in ("", "de/") else path
+
+
 def relative_link(from_lang: str, page: str, lang: str) -> str:
-    """Link from any page of `from_lang` to `page` in `lang` (pages of one language share a folder)."""
-    target = page_path(page, lang)
+    """Link from any page of `from_lang` to `page` in `lang` (pages of one language share a folder).
+
+    Links name the file ("index.html", not "./"), so the built site also works when opened straight
+    from disk. On the live site the CloudFront Function redirects /index.html to the clean "/" address,
+    and canonical links, hreflang and the sitemap always use the clean addresses.
+    """
+    target = page_file(page, lang)
     if from_lang == "de":
-        return (target[3:] or "./") if target.startswith("de/") else "../" + target
-    return target or "./"
+        return target[3:] if target.startswith("de/") else "../" + target
+    return target
 
 
 def normalise_site_url(url: str) -> str:
@@ -80,15 +93,13 @@ def normalise_site_url(url: str) -> str:
 
 
 def looks_like_a_build(folder: Path) -> bool:
-    """True for an empty folder or one that holds only what this script writes."""
-    expected = {f"{page}.html" for page in PAGES} | {"404.html", "robots.txt", "sitemap.xml", "assets"}
-    expected |= {lang for lang in LANGS if lang != "en"}
-    names = {child.name for child in folder.iterdir()}
-    return not names or ("index.html" in names and names <= expected)
+    """True for an empty folder or one that this script built (it holds the marker file)."""
+    marker = folder / MARKER
+    return not any(folder.iterdir()) or (marker.is_file() and not marker.is_symlink())
 
 
 def safe_to_replace(out: Path) -> bool:
-    """Only ever delete dist/ or a folder that holds nothing but an earlier build.
+    """Only ever delete dist/, a new or empty folder, or a folder marked as an earlier build.
 
     Never the project, anything above it or anything else inside it.
     """
@@ -152,8 +163,7 @@ def build(out: Path = DIST, site_url: str = "") -> Path:
             }
             context["m"] = env.get_template("_macros.html").make_module(context)
             html = env.get_template(f"{lang}/{page}.html").render(**context)
-            rel = page_path(page, lang)
-            dest = out / (rel + "index.html" if rel in ("", "de/") else rel)
+            dest = out / page_file(page, lang)
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(html, encoding="utf-8")
 
@@ -171,6 +181,7 @@ def build(out: Path = DIST, site_url: str = "") -> Path:
             pages=PAGES, langs=LANGS, url=lambda page, lang: site_url + page_path(page, lang))
         (out / "sitemap.xml").write_text(sitemap, encoding="utf-8")
     (out / "robots.txt").write_text(robots, encoding="utf-8")
+    (out / MARKER).write_text("Built by scripts/build.py. The build may replace this folder.\n", encoding="utf-8")
     return out
 
 

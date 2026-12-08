@@ -35,6 +35,9 @@ ALL_PAGES = [(page, lang) for lang in LANGS for page in PAGES]
 PAGE_IDS = [page_file(p, lang) for p, lang in ALL_PAGES]
 
 
+PERMISSIONS_POLICY = re.search(r'Header: Permissions-Policy\s+(?:#.*\n\s*)*Value: "([^"]+)"', TEMPLATE.read_text(encoding="utf-8")).group(1)
+
+
 def production_csp() -> str:
     """The Content-Security-Policy that CloudFront sends (single source of truth)."""
     match = re.search(r'^\s*ContentSecurityPolicy:\s*"([^"]+)"', TEMPLATE.read_text(encoding="utf-8"), re.M)
@@ -80,11 +83,21 @@ class CloudFrontLikeHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Permissions-Policy", PERMISSIONS_POLICY)
         super().end_headers()
 
     def do_GET(self):
         path, _, query = self.path.partition("?")
         path = "/" + path.replace("\\", "/").lstrip("/")
+        if any(part.startswith(".") for part in path.split("/")):
+            self.send_error(404)  # deploy.sh never uploads dot-files (such as the build marker)
+            return
+        if path.endswith("/index.html"):  # like the CloudFront Function: show the clean folder address
+            self.send_response(301)
+            self.send_header("Location", path[: -len("index.html")])
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if path.endswith("/"):
             self.path = path + "index.html" + ("?" + query if query else "")
         elif "." not in path.rsplit("/", 1)[-1]:

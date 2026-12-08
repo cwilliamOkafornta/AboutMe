@@ -3,9 +3,26 @@
     <p class="t-date">seit November 2026</p>
     <div>
       <h3>Lebenslauf-Website in der Cloud (diese Website)</h3>
-      <p>Zweisprachige statische Website, die aus einem privaten Amazon-S3-Bucket über CloudFront per HTTPS ausgeliefert wird. Die gesamte Infrastruktur ist als Code in CloudFormation definiert, mit strengen Security-Headern, einer CloudFront Function für saubere URLs und einem Build-Schritt in Python. Bei jeder Änderung laufen in GitHub Actions mehr als 400 automatisierte Browser-, Barrierefreiheits- und Sicherheitstests.</p>
-      <ul class="tags"><li>AWS S3</li><li>CloudFront</li><li>CloudFormation</li><li>GitHub Actions</li><li>Playwright</li><li>Python</li></ul>
+      <p>Zweisprachige statische Website auf Deutsch und Englisch, mit hellem und dunklem Modus, die unter eigener Domain aus einem privaten Amazon-S3-Bucket über Amazon CloudFront per HTTPS ausgeliefert wird. Die gesamte Infrastruktur ist als Code in CloudFormation definiert, mit strengen Security-Headern und einer CloudFront Function für saubere URLs. Eine Pipeline in GitHub Actions führt bei jeder Änderung mehr als 500 automatisierte Browser-, Barrierefreiheits- und Sicherheitstests aus und veröffentlicht die Website auf AWS, sobald alle bestanden sind. Dabei meldet sie sich über eine kurzlebige IAM-Rolle statt mit gespeicherten Schlüsseln an.</p>
+      <ul class="tags"><li>AWS S3</li><li>CloudFront</li><li>CloudFormation</li><li>IAM (OIDC)</li><li>GitHub Actions</li><li>Playwright</li><li>Python</li></ul>
+      <p class="proj-links">{{ m.ext("https://github.com/cwilliamOkafornta/AboutMe", "Quellcode", " dieser Website") }}{% if page != "cv" %}<a class="only-light" href="{{ asset('img/architecture-wide-de-light.svg') }}">Diagramm in voller Größe</a><a class="only-dark" href="{{ asset('img/architecture-wide-de-dark.svg') }}">Diagramm in voller Größe</a>{% endif %}</p>
     </div>
+    {% if page != "cv" %}
+    <figure class="proj-figure">
+      <picture class="only-light">
+        <source media="(max-width: 760px), (min-width: 901px) and (max-width: 1140px)" srcset="{{ asset('img/architecture-narrow-de-light.svg') }}" width="360" height="696">
+        <img src="{{ asset('img/architecture-wide-de-light.svg') }}" width="820" height="472" alt="Architekturdiagramm dieser Website auf AWS: Besucher erreichen Amazon CloudFront über Cloudflare DNS, CloudFront liefert die Website aus einem privaten Amazon-S3-Bucket aus, und GitHub Actions veröffentlicht jede Änderung über eine temporäre IAM-Rolle." loading="lazy" decoding="async">
+      </picture>
+      <picture class="only-dark">
+        <source media="(max-width: 760px), (min-width: 901px) and (max-width: 1140px)" srcset="{{ asset('img/architecture-narrow-de-dark.svg') }}" width="360" height="696">
+        <img src="{{ asset('img/architecture-wide-de-dark.svg') }}" width="820" height="472" alt="Architekturdiagramm dieser Website auf AWS: Besucher erreichen Amazon CloudFront über Cloudflare DNS, CloudFront liefert die Website aus einem privaten Amazon-S3-Bucket aus, und GitHub Actions veröffentlicht jede Änderung über eine temporäre IAM-Rolle." loading="lazy" decoding="async">
+      </picture>
+      <figcaption>
+        <p><strong>Auslieferung (1–3).</strong> Cloudflare DNS verweist die Domain auf Amazon CloudFront. CloudFront liefert jede Seite per HTTPS mit einem Zertifikat von AWS Certificate Manager aus, nutzt eine CloudFront Function für saubere Adressen und lädt die Dateien aus einem privaten, verschlüsselten S3-Bucket in Frankfurt.</p>
+        <p><strong>Veröffentlichung (A–D).</strong> GitHub Actions testet jeden Push auf main. Sind alle Tests bestanden, meldet sich der Workflow über eine temporäre IAM-Rolle an (OpenID Connect, keine gespeicherten Schlüssel), lädt die Website nach S3 hoch und leert den CloudFront-Cache. AWS CloudFormation definiert die Infrastruktur.</p>
+      </figcaption>
+    </figure>
+    {% endif %}
   </article>
   <article class="project">
     <p class="t-date">Februar 2020 bis August 2026</p>
