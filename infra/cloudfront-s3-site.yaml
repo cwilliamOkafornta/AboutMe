@@ -3,7 +3,7 @@ Description: >-
   Static, bilingual CV website. A private, encrypted, versioned S3 bucket that
   only CloudFront can read (Origin Access Control), served over HTTPS with
   strict security headers, folder and clean page URLs (/de/, /cv) and a custom
-  404 page.
+  404 page. A second private bucket keeps CloudFront access logs for 30 days.
 
 Parameters:
   DomainName:
@@ -73,6 +73,80 @@ Resources:
               NoncurrentDays: 30
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 7
+
+  # CloudFront access logs (time, page, status, browser, IP address and country of each request),
+  # delivered by infra/cloudfront-access-logs.yaml. Kept in this Region and deleted after 30 days,
+  # as the site's privacy notice states. Only the account owner can read them.
+  LogBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      # No versioning: a deleted log must be gone, not kept as an old version.
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteAccessLogsAfter30Days
+            Status: Enabled
+            ExpirationInDays: 30
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  LogBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref LogBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # CloudFront standard logging (v2) writes through the CloudWatch Logs delivery service.
+          # Only deliveries set up in this account (in us-east-1, as CloudFront requires) may write.
+          - Sid: AWSLogDeliveryWrite
+            Effect: Allow
+            Principal:
+              Service: delivery.logs.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub "${LogBucket.Arn}/AWSLogs/${AWS::AccountId}/*"
+            Condition:
+              StringEquals:
+                s3:x-amz-acl: bucket-owner-full-control
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:logs:us-east-1:${AWS::AccountId}:delivery-source:*"
+          - Sid: AWSLogDeliveryAclCheck
+            Effect: Allow
+            Principal:
+              Service: delivery.logs.amazonaws.com
+            Action:
+              - s3:GetBucketAcl
+              - s3:ListBucket
+            Resource: !GetAtt LogBucket.Arn
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:logs:us-east-1:${AWS::AccountId}:delivery-source:*"
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt LogBucket.Arn
+              - !Sub "${LogBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
 
   OriginAccessControl:
     Type: AWS::CloudFront::OriginAccessControl
@@ -284,6 +358,9 @@ Outputs:
   DistributionDomainName:
     Description: CloudFront domain; point a DNS CNAME or Route 53 alias here when using a custom domain
     Value: !GetAtt Distribution.DomainName
+  LogBucketName:
+    Description: S3 bucket for the CloudFront access logs (used by infra/cloudfront-access-logs.yaml and scripts/traffic_report.py)
+    Value: !Ref LogBucket
   SiteUrl:
     Description: Public HTTPS address of the site
     Value: !If

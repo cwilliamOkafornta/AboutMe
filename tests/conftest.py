@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import build  # noqa: E402  (the site's own build script)
 
 PAGES = build.PAGES
+NAV_PAGES = build.NAV_PAGES
 LANGS = build.LANGS
 STRINGS = json.loads((SRC / "strings.json").read_text(encoding="utf-8"))
 TEST_SITE_URL = "https://cv.okafornta.test/"

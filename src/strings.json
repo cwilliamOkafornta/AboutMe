@@ -19,7 +19,7 @@
     "new_tab": " (opens in a new tab)",
     "cv_button": "CV and PDF",
     "footer_updated": "Last updated December 2026",
-    "footer_privacy": "This site sets no cookies and uses no analytics or third-party services. Your light or dark mode choice is kept only in your own browser.",
+    "footer_privacy": "This site sets no cookies and uses no tracking scripts. For security and visitor statistics, its host, Amazon Web Services, logs each request, including the IP address; the logs are deleted after 30 days. Your light or dark mode choice stays in your own browser.",
     "to_top": "Back to top",
     "theme_to_dark": "Switch to dark mode",
     "pages": {
@@ -57,6 +57,11 @@
         "nav": "CV",
         "title": "CV | Dr. Chukwuebuka William Okafornta",
         "description": "Complete CV of Dr. Chukwuebuka William Okafornta, ready to print or save as PDF: experience, education, skills, projects and publications."
+      },
+      "privacy": {
+        "nav": "Privacy notice",
+        "title": "Privacy notice | Dr. Chukwuebuka William Okafornta",
+        "description": "How this website handles personal data: no cookies or tracking, access logs kept for 30 days for security and statistics, and your rights under the GDPR."
       }
     },
     "js": {
@@ -120,7 +125,7 @@
     "new_tab": " (öffnet in einem neuen Tab)",
     "cv_button": "Lebenslauf als PDF",
     "footer_updated": "Zuletzt aktualisiert im Dezember 2026",
-    "footer_privacy": "Diese Website setzt keine Cookies und nutzt keine Analyse- oder Drittanbieterdienste. Ihre Wahl zwischen hellem und dunklem Modus wird nur in Ihrem eigenen Browser gespeichert.",
+    "footer_privacy": "Diese Website setzt keine Cookies und nutzt keine Tracking-Skripte. Zur Sicherheit und für Besucherstatistiken protokolliert der Hosting-Dienst Amazon Web Services jeden Aufruf einschließlich IP-Adresse; die Protokolle werden nach 30 Tagen gelöscht. Ihre Wahl zwischen hellem und dunklem Modus bleibt in Ihrem eigenen Browser.",
     "to_top": "Nach oben",
     "theme_to_dark": "Zum dunklen Modus wechseln",
     "pages": {
@@ -158,6 +163,11 @@
         "nav": "Lebenslauf",
         "title": "Lebenslauf | Dr. Chukwuebuka William Okafornta",
         "description": "Vollständiger Lebenslauf von Dr. Chukwuebuka William Okafornta zum Drucken oder Speichern als PDF: Erfahrung, Ausbildung, Kompetenzen und Projekte."
+      },
+      "privacy": {
+        "nav": "Datenschutzerklärung",
+        "title": "Datenschutzerklärung | Dr. Chukwuebuka William Okafornta",
+        "description": "Umgang mit personenbezogenen Daten: keine Cookies oder Tracking, Zugriffsprotokolle für 30 Tage zu Sicherheit und Statistik, Ihre Rechte nach der DSGVO."
       }
     },
     "js": {

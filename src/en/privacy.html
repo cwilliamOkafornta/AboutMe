@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block content %}
+  <div class="page-head">
+    <p class="eyebrow">Last updated December 2026</p>
+    <h1>Privacy notice</h1>
+    <p class="lead">Which personal data this website processes, why, for how long, and what rights you have. In short: no cookies, no tracking scripts and no content from other providers. Requests to the site are logged for security and visitor statistics and deleted after 30 days.</p>
+  </div>
+
+  <!-- Controller -->
+  <section id="controller" class="legal" aria-labelledby="controller-h">
+    <h2 id="controller-h">Who is responsible</h2>
+    <p>The controller under the General Data Protection Regulation (GDPR) is Dr. Chukwuebuka William Okafornta, Dresden, Germany. Email: <a href="mailto:william.okafornta@gmail.com">william.okafornta@gmail.com</a>.</p>
+  </section>
+
+  <!-- Hosting -->
+  <section id="hosting" class="legal" aria-labelledby="hosting-h">
+    <h2 id="hosting-h">Hosting and delivery</h2>
+    <p>The website runs on Amazon Web Services (AWS). Its files are stored in Frankfurt, Germany, and the Amazon CloudFront network delivers each page from a location near you. AWS processes data only on my behalf, under its data processing addendum (Art. 28 GDPR).</p>
+    <p>To deliver a page, your browser has to send technical data: your IP address, the date and time, the page requested, your browser and operating system (user agent) and, if your browser sends it, the page you came from (referrer). The legal basis is Art. 6 (1) (f) GDPR: my legitimate interest is a secure website that works.</p>
+  </section>
+
+  <!-- Access logs -->
+  <section id="logs" class="legal" aria-labelledby="logs-h">
+    <h2 id="logs-h">Access logs</h2>
+    <p>CloudFront records each request in an access log with these details: date and time, IP address, the country and network derived from it, page requested, status, size and duration of the response, browser (user agent) and referring page. Query strings and cookies are not recorded.</p>
+    <p>I use the logs for two purposes:</p>
+    <ul>
+      <li><strong>Security:</strong> to detect attacks, misuse and automated copying of the site.</li>
+      <li><strong>Visitor statistics:</strong> to see how many people visit, which pages they read, and which search engines and other automated programs visit.</li>
+    </ul>
+    <p>The logs are kept in a private storage location in Frankfurt, Germany, that only I can access, and are deleted automatically after 30 days. Reports created from them show IP addresses only in shortened form, for example 203.0.113.x. I do not combine the logs with other data and do not try to identify visitors. The legal basis is Art. 6 (1) (f) GDPR: my legitimate interest is the security of the website and knowing how it is used.</p>
+  </section>
+
+  <!-- Transfers -->
+  <section id="transfers" class="legal" aria-labelledby="transfers-h">
+    <h2 id="transfers-h">Transfers outside the EU</h2>
+    <p>AWS belongs to Amazon.com, Inc. in the United States. CloudFront answers each request from a location near you, which can be outside the EU, and the service that delivers the access logs runs in the AWS US East Region. Transfers to the United States are based on the EU–US Data Privacy Framework (Art. 45 GDPR), in which AWS participates, and on the EU Standard Contractual Clauses in the AWS data processing addendum (Art. 46 GDPR).</p>
+  </section>
+
+  <!-- Browser storage -->
+  <section id="storage" class="legal" aria-labelledby="storage-h">
+    <h2 id="storage-h">No cookies or tracking</h2>
+    <p>The site sets no cookies, uses no analytics or advertising scripts and loads no fonts, images or scripts from other providers. If you choose light or dark mode, the choice is saved in your browser’s local storage under the name “theme”, so that the next page uses it too. It never leaves your device, and you can delete it in your browser settings at any time. Storing it is strictly necessary for a function you asked for (§ 25 (2) no. 2 TDDDG).</p>
+    <p>The links to LinkedIn, GitHub and ORCID are plain links. These services receive data only if you follow a link, and their own privacy notices then apply.</p>
+  </section>
+
+  <!-- Email -->
+  <section id="email" class="legal" aria-labelledby="email-h">
+    <h2 id="email-h">Contact by email</h2>
+    <p>If you email me, I use your address and message only to reply to you. My email provider is Google (Gmail). The legal basis is Art. 6 (1) (b) GDPR if your message concerns a job or a project, and Art. 6 (1) (f) GDPR otherwise. I delete messages when they are no longer needed.</p>
+  </section>
+
+  <!-- Rights -->
+  <section id="rights" class="legal" aria-labelledby="rights-h">
+    <h2 id="rights-h">Your rights</h2>
+    <p>You have the right to:</p>
+    <ul>
+      <li>access your data (Art. 15 GDPR), and have it corrected (Art. 16), erased (Art. 17) or restricted (Art. 18);</li>
+      <li>receive it in a portable format (Art. 20 GDPR);</li>
+      <li>object at any time, on grounds relating to your particular situation, to processing based on legitimate interest (Art. 21 GDPR);</li>
+      <li>lodge a complaint with a data protection supervisory authority (Art. 77 GDPR).</li>
+    </ul>
+    <p>To use these rights, email me. The access logs identify visitors only by IP address, so I can usually find your entries only if you tell me your IP address and when you visited. There is no automated decision-making or profiling.</p>
+  </section>
+{% endblock %}

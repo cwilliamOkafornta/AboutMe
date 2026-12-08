@@ -8,7 +8,7 @@ import textwrap
 
 import pytest
 
-from conftest import ALL_PAGES, LANGS, PAGE_IDS, STRINGS, TEMPLATE, page_file
+from conftest import ALL_PAGES, LANGS, NAV_PAGES, PAGE_IDS, STRINGS, TEMPLATE, page_file
 
 EMAIL = "william.okafornta@gmail.com"
 PHONE = {"width": 390, "height": 844}
@@ -251,16 +251,32 @@ def test_cloudfront_function_sends_www_to_the_main_domain_only(browser):
 
 # ---------- Navigation ----------
 
+# The current page is marked in the main menu, or in the footer for the privacy notice.
+CURRENT_PAGE = '#site-nav a[aria-current="page"], .site-footer a[aria-current="page"]'
+
+
 @pytest.mark.parametrize("lang", LANGS)
 def test_main_navigation_reaches_every_page(open_page, lang):
     page, probe = open_page(page_file("index", lang))
     labels = STRINGS[lang]["pages"]
-    for key in labels:
+    for key in NAV_PAGES:
         page.click(f'#site-nav a:text-is("{labels[key]["nav"]}")')
         page.wait_for_load_state("load")
         assert page.url.endswith("/" + page_file(key, lang).replace("index.html", "")), page.url
-        assert page.inner_text('#site-nav a[aria-current="page"]') == labels[key]["nav"]
+        assert page.inner_text(CURRENT_PAGE) == labels[key]["nav"]
         assert page.locator("h1").count() == 1
+    assert probe.errors == []
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_footer_links_to_the_privacy_notice_on_every_page(open_page, lang):
+    page, probe = open_page(page_file("skills", lang))
+    label = STRINGS[lang]["pages"]["privacy"]["nav"]
+    assert page.locator(f'#site-nav a:text-is("{label}")').count() == 0, "the privacy notice is not a main menu item"
+    page.click(f'.site-footer a:text-is("{label}")')
+    page.wait_for_load_state("load")
+    assert page.url.endswith(page_file("privacy", lang))
+    assert page.inner_text("h1") == label and page.inner_text(CURRENT_PAGE) == label
     assert probe.errors == []
 
 
@@ -271,12 +287,12 @@ def test_language_switch_round_trip(open_page, key):
     page.click('.lang-switch a[hreflang="de"]')
     page.wait_for_load_state("load")
     assert page.get_attribute("html", "lang") == "de-DE"
-    assert page.inner_text('#site-nav a[aria-current="page"]') == STRINGS["de"]["pages"][page_name]["nav"]
+    assert page.inner_text(CURRENT_PAGE) == STRINGS["de"]["pages"][page_name]["nav"]
     assert page.get_attribute('.lang-switch a[aria-current]', "hreflang") == "de"
     page.click('.lang-switch a[hreflang="en"]')
     page.wait_for_load_state("load")
     assert page.get_attribute("html", "lang") == "en-GB"
-    assert page.inner_text('#site-nav a[aria-current="page"]') == STRINGS["en"]["pages"][page_name]["nav"]
+    assert page.inner_text(CURRENT_PAGE) == STRINGS["en"]["pages"][page_name]["nav"]
 
 
 def test_skip_link_moves_focus_to_main_content(open_page):

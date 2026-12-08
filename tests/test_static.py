@@ -993,7 +993,8 @@ def test_lock_files_pin_every_package_with_hashes(source, lock):
 
 def test_gitignore_keeps_private_and_generated_files_out():
     ignored = (ROOT / ".gitignore").read_text().splitlines()
-    for pattern in ("dist/", "*LinkedInDataExport*", "*.csv", "*.zip", ".env", "*.pem", ".claude/"):
+    for pattern in ("dist/", "*LinkedInDataExport*", "*.csv", "*.zip", ".env", "*.pem", ".claude/", "reports/",
+                    "traffic-report*", "*.xlsx", "*.pdf"):
         assert pattern in ignored, pattern
 
 

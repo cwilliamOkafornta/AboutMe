@@ -19,15 +19,15 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
-
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 ASSETS = ROOT / "assets"
 DIST = ROOT / "dist"
 LANGS = ("en", "de")
 # Order of the main navigation. "cv" is reached from the CV button as well.
-PAGES = ("index", "experience", "projects", "cell-to-cloud", "skills", "publications", "cv")
+NAV_PAGES = ("index", "experience", "projects", "cell-to-cloud", "skills", "publications", "cv")
+# Every page. The privacy notice is linked from the footer instead of the main navigation.
+PAGES = NAV_PAGES + ("privacy",)
 HASHED_ASSETS = ("css/site.css", "css/noscript.css", "js/theme.js", "js/site.js")
 # Only these file types are published from assets/. Anything else (notes, an
 # unstripped photo, .DS_Store, Thumbs.db) stays private.
@@ -121,6 +121,9 @@ def copy_assets(dest: Path) -> None:
 
 
 def build(out: Path = DIST, site_url: str = "") -> Path:
+    # Imported here, so the page list above can be used without Jinja2 (scripts/traffic_report.py).
+    from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
+
     site_url = normalise_site_url(site_url)
     out = Path(out)
     if not safe_to_replace(out):
@@ -153,7 +156,7 @@ def build(out: Path = DIST, site_url: str = "") -> Path:
                 "lang": lang,
                 "other_lang": other,
                 "page": page,
-                "pages": PAGES,
+                "nav_pages": NAV_PAGES,
                 "s": strings[lang],
                 "s_other": strings[other],
                 "site_url": site_url,

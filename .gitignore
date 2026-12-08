@@ -14,6 +14,10 @@ credentials.json
 logs/
 cloudfront-logs/
 s3-logs/
+# Traffic reports and their downloaded logs (scripts/traffic_report.py)
+reports/
+traffic-report*
+*.xlsx
 
 # ---- Personal documents and original photos ----
 # Only the cleaned assets/img/portrait.jpg belongs in the repository.

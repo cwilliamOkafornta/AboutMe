@@ -23,7 +23,9 @@ Personal CV site for a **cloud data engineer and computational biologist**, in *
 - **E.** It refreshes the CloudFront cache.
 - **F.** `scripts/check_live.py` checks the live site.
 
-The bucket, the CloudFront distribution and function, their policies and the deploy role are defined in CloudFormation (`infra/`). Changes to them are applied by hand with `aws cloudformation deploy`.
+**Access logs (not in the diagram).** CloudFront also writes one line per request to a second private bucket in Frankfurt, which deletes it after 30 days. The logs feed the private [traffic report](#traffic-report) and nothing else.
+
+The buckets, the CloudFront distribution and function, their policies, the log delivery and the deploy role are defined in CloudFormation (`infra/`). Changes to them are applied by hand with `aws cloudformation deploy`.
 
 ## Highlights
 
@@ -46,8 +48,10 @@ The bucket, the CloudFront distribution and function, their policies and the dep
 - **Secure by default.**
   - A strict Content Security Policy: no inline code and no third-party requests.
   - Self-hosted fonts, which avoid the GDPR issue with Google Fonts.
-  - No cookies, analytics or tracking. The only thing stored in the browser is the visitor's own theme choice (`localStorage`, key `theme`, value `light` or `dark`), and only after they press the theme button.
+  - No cookies, analytics scripts or tracking. The only thing stored in the browser is the visitor's own theme choice (`localStorage`, key `theme`, value `light` or `dark`), and only after they press the theme button.
+  - A privacy notice in both languages, linked from every footer.
   - The S3 bucket is private and only CloudFront can read it, over HTTPS.
+- **Private traffic report.** A local tool turns CloudFront's access logs into a report of visitors, search engines, AI crawlers, scrapers and vulnerability probes: an offline HTML dashboard with spreadsheet and PDF export. The logs never leave AWS and your computer, and are deleted after 30 days.
 - **Continuous delivery.** Every push to `main` that passes all tests is published to AWS automatically and then checked live. GitHub signs in to AWS with short-lived OpenID Connect tokens, so no AWS keys are stored anywhere.
 - **Accessible.** The target is WCAG 2.2 AA:
   - Keyboard navigation, a skip link and visible focus.
@@ -76,17 +80,22 @@ scripts/build.py             builds the site into dist/ (Jinja2)
 scripts/deploy.sh            builds for the live address, uploads with the right content types and caching, invalidates
 scripts/check_live.py        checks the published site: HTTPS, redirects, every security header exactly as in the
                              template, pages, assets, no private files
-infra/cloudfront-s3-site.yaml  CloudFormation: S3 + CloudFront + security headers + folder and clean page URLs
+scripts/traffic_report.py    makes the private traffic report from the CloudFront access logs (HTML, Excel, PDF)
+scripts/traffic/             reads, sorts and charts the logs for that report (standard library; Playwright only for the PDF)
+infra/cloudfront-s3-site.yaml  CloudFormation: S3 + CloudFront + security headers + folder and clean page URLs,
+                             and the private bucket for access logs
+infra/cloudfront-access-logs.yaml  CloudFormation (us-east-1): sends CloudFront's access logs to that bucket
 infra/github-deploy-role.yaml  CloudFormation: the IAM role GitHub Actions uses to publish (OpenID Connect, main branch only)
 docs/architecture.svg        the architecture diagram above (official AWS Architecture Icons)
-tests/                       pytest suite (static checks + Playwright browser tests)
+tests/                       pytest suite (static checks, traffic report, Playwright browser tests)
 .github/workflows/tests.yml  builds and tests every push and pull request; publishes main to AWS
+.github/dependabot.yml       proposes updates of the pinned GitHub Actions every week
 requirements*.txt            the Python packages the project uses (top level)
 requirements*.lock           every package and dependency, pinned with SHA-256 hashes (what CI installs)
 LICENSE                      MIT licence for the code (see Licences below)
 ```
 
-`dist/` is the build output. It is not committed.
+`dist/` is the build output and `reports/` holds traffic reports and downloaded logs. Neither is committed.
 - The build only ever replaces `dist/`, a new or empty folder, or a folder that holds its marker file `.cv-site-build`, which every build writes and the deploy never publishes. It refuses any other folder, so a mistyped `--out` cannot delete your work.
 - Only fonts, images, CSS, JavaScript and the font licences are copied from `assets/`. Anything else you keep there (notes, an original photo, `.DS_Store`) is never published.
 
@@ -135,7 +144,7 @@ python -m pytest
 
 The suite builds the site into a temporary folder and serves it through a local server that sends the same security headers as CloudFront and handles folder URLs like the CloudFront Function.
 
-**Static checks** (`tests/test_static.py`), on all 14 pages and the 404 page:
+**Static checks** (`tests/test_static.py`), on all 16 pages (8 per language) and the 404 page:
 - HTML well-formedness, unique IDs, working links, anchors and ARIA references.
 - Heading order, landmarks, alt text and form labels; the current page is marked in the menu.
 - **Language twins:**
@@ -160,6 +169,15 @@ The suite builds the site into a temporary folder and serves it through a local 
   - Every Python package, including dependencies of dependencies, is pinned with its SHA-256 hash in `requirements.lock` and `requirements-dev.lock`, and CI installs only with `--require-hashes`.
   - The deploy job only runs on `main` after every test has passed, uses no stored keys, and its AWS role can do nothing but publish.
   - The live-site check accepts a correctly hosted copy and reports a misconfigured one.
+
+**Traffic report** (`tests/test_traffic.py`):
+- The log bucket is private, encrypted, unversioned and deletes logs after 30 days, and only this account's CloudFront log delivery may write to it. The log delivery logs no query strings, cookies or forwarded addresses.
+- The 30 days are the same in the bucket, the script, the footer and the privacy notice, in both languages.
+- Every kind of client gets the right source, including fake search engine crawlers and browsers that behave like programs.
+- Hostile log values (markup, formulas, control and direction characters) are escaped in the page and stay plain text in the spreadsheet; no report ever holds a full IP address.
+- The page runs no scripts, loads nothing and allows only its own stylesheet; it loads cleanly from disk in light and dark mode at desktop and phone width and passes an axe-core audit.
+- The spreadsheet is a valid workbook with real numbers and dates, and the PDF prints on A4 without network access.
+- The script refuses to sync logs into a folder it did not create, deletes only its own logs older than 30 days, downloads only the log folder of the stack's bucket, and can download without making a report.
 
 **Browser tests** (`tests/test_e2e.py`, headless Chromium):
 - **Clean loading:** every page loads with zero console errors, failed requests, CSP violations or third-party requests, on desktop and phone.
@@ -213,7 +231,8 @@ This creates:
 - a CloudFront distribution with HTTP→HTTPS redirect, HTTP/2 and HTTP/3, compression and a custom 404 page;
 - a CloudFront Function that serves `/de/` from `/de/index.html`, redirects `/de` to `/de/`, clean page addresses such as `/cv` to `/cv.html`, and (with a custom domain) `www.` to the main domain;
 - a cache policy that keeps the `?v=` asset version in the cache key, so a new deploy is never answered with an old stylesheet or script;
-- a response headers policy with CSP, HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP and CORP.
+- a response headers policy with CSP, HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP and CORP;
+- a second private, encrypted bucket for the access logs of the [traffic report](#traffic-report), which deletes every log after 30 days. It has no versioning, so a deleted log is really gone.
 
 **2. Publish the site** (every time it changes):
 
@@ -286,7 +305,7 @@ ACM renews the certificate automatically as long as the validation records stay 
 
 **Cost.** A personal site of this size normally stays within the AWS Free Tier for CloudFront, CloudFront Functions and S3.
 
-**Teardown.** `aws cloudformation delete-stack --stack-name cv-site` removes the distribution, and `aws cloudformation delete-stack --stack-name cv-site-github-deploy` removes the deploy role. The bucket is retained on purpose, so that deleting the stack can never delete the content. Empty and delete it manually if it is no longer needed.
+**Teardown.** First stop the logging with `aws cloudformation delete-stack --stack-name cv-site-access-logs --region us-east-1`. Then `aws cloudformation delete-stack --stack-name cv-site --region eu-central-1` removes the distribution, and `aws cloudformation delete-stack --stack-name cv-site-github-deploy --region eu-central-1` removes the deploy role. Both buckets, the site and the logs, are retained on purpose, so that deleting a stack can never delete content. Empty and delete them by hand if they are no longer needed.
 
 ## Automatic deploy (GitHub Actions)
 
@@ -333,18 +352,77 @@ aws cloudtrail lookup-events --region eu-central-1 \
 
 **Infrastructure changes** (the files in `infra/`) are not deployed automatically. The deploy role cannot change them, on purpose; run the `aws cloudformation deploy` commands above yourself.
 
+## Traffic report
+
+A private report of who visits the site and which crawlers, scrapers and vulnerability scans come by. It is made on your own computer from CloudFront's access logs. The site itself gets no cookies, no scripts and no extra services, and nothing is published.
+
+The report is one HTML page that works offline, in light and dark mode, with a spreadsheet (`.xlsx`) and an A4 PDF to download. It shows:
+- page views, visitors and how much of the traffic is automated, per day and by source;
+- when people read (weekday and hour), the most-read pages, the sites that link here, countries, languages, devices and browsers;
+- named crawlers (search engines, AI crawlers, link previews, monitors), whether they read `robots.txt`, and when they were last seen;
+- scrapers and scripts, each with the reason it was flagged;
+- vulnerability probes (requests for `/.env`, `/wp-login.php` and similar), the networks they come from, and missing pages that people asked for;
+- delivery: cache hit rate, response times, data served and errors.
+
+**How sources are decided.** Requests for files the site never had, and methods other than GET and HEAD, are vulnerability scans. Known crawlers are recognised by their user agent; Google, Bing and Apple are also checked against their own networks, so a scraper that claims to be Googlebot is caught. HTTP libraries, headless browsers and empty user agents are scripts. A browser that behaves like a program (20 pages within a minute, pages without the page design, a cloud network, reading `robots.txt`) also counts as a scraper. Everything else that uses a normal browser is a person.
+
+**One-time setup:**
+
+1. Update the site stack. This adds the log bucket; parameters you set earlier, such as the domain, are kept:
+
+   ```bash
+   aws cloudformation deploy --stack-name cv-site --region eu-central-1 \
+     --template-file infra/cloudfront-s3-site.yaml
+   ```
+
+2. Turn on log delivery. CloudFront requires this stack in **us-east-1**; the logs still go to the bucket in Frankfurt:
+
+   ```bash
+   out() { aws cloudformation describe-stacks --stack-name cv-site --region eu-central-1 \
+     --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+   aws cloudformation deploy --stack-name cv-site-access-logs --region us-east-1 \
+     --template-file infra/cloudfront-access-logs.yaml \
+     --parameter-overrides DistributionId="$(out DistributionId)" LogBucketName="$(out LogBucketName)"
+   ```
+
+   Logs arrive a few minutes after each visit. Only the fields the report needs are logged: time, address, country, network, method, host, page (without query string), status, content type, size, time taken, cache result, referrer and browser.
+
+**Make a report:**
+
+```bash
+python3 scripts/traffic_report.py                  # the last 30 days
+python3 scripts/traffic_report.py --days 7 --open  # the last week, opened in the browser
+python3 scripts/traffic_report.py --no-download    # use the logs downloaded last time
+python3 scripts/traffic_report.py --download-only  # only download the logs, for a report made later
+python3 scripts/traffic_report.py --demo           # sample data, to see the report without AWS
+```
+
+The files go to `reports/`, named by date, for example `reports/traffic-report-2026-12-08.html` with the `.xlsx` and `.pdf` beside it. Like `deploy.sh`, the script reads `STACK_NAME` (default `cv-site`) and `AWS_REGION` (default `eu-central-1`).
+- It needs Python 3.10 or later and the AWS CLI v2. The credentials only need to read the site stack's outputs and the log bucket. The GitHub deploy role cannot read the logs, on purpose.
+- The PDF is printed with Playwright's Chromium (`pip install -r requirements-dev.txt`, then `python -m playwright install chromium`) or a Chrome, Chromium or Edge on the `PATH`. Without one, the script makes the page and the spreadsheet and says so; the page also prints to the same A4 layout from any browser.
+
+**Privacy and security.**
+- The logs hold full IP addresses. They stay in the private, encrypted bucket and in `reports/logs/` on your computer. The bucket deletes them after 30 days, each download deletes the local copies the bucket no longer has, and the script also deletes downloaded logs older than 30 days.
+- Reports show addresses only shortened to their network (203.0.113.x). They still describe visitors, so keep them private. `reports/` is ignored by git.
+- The report page runs no scripts and loads nothing. Its Content-Security-Policy allows only its own stylesheet, every log value is escaped, and the spreadsheet stores log values as text, never as formulas.
+- The report is never made in GitHub Actions: the repository is public, and the logs must not pass through it.
+
+**Cost.** Delivering the logs to S3 is free. A month of logs for a personal site takes a few megabytes, so storage and downloads cost at most a few cents a month.
+
+**Turn it off.** `aws cloudformation delete-stack --stack-name cv-site-access-logs --region us-east-1` stops the logging. The bucket goes on deleting old logs; it is empty after 30 days.
+
 ## Legal note for Germany
 
-A publicly reachable site with a professional purpose may need an *Impressum* (§ 5 DDG) and a short privacy notice (*Datenschutzerklärung*).
+A publicly reachable site with a professional purpose may need an *Impressum* (§ 5 DDG) and needs a privacy notice (*Datenschutzerklärung*). This site has the privacy notice (`src/en/privacy.html` and `src/de/privacy.html`, linked from every footer), but no Impressum yet.
 - The site itself sets no cookies and loads nothing from third parties.
-- When a visitor presses the theme button, their choice is kept in the browser's `localStorage`. This only serves a function the visitor asked for, so it is generally treated as strictly necessary (§ 25 (2) TDDDG). Mention it in the privacy notice anyway.
-- CloudFront access logging is off by default. If you turn it on, mention it in the privacy notice.
+- When a visitor presses the theme button, their choice is kept in the browser's `localStorage`. This only serves a function the visitor asked for, so it is generally treated as strictly necessary (§ 25 (2) TDDDG). The privacy notice mentions it.
+- With the [traffic report](#traffic-report) set up, CloudFront logs every request, including the IP address, for security and visitor statistics. The privacy notice explains this, the legal basis (Art. 6 (1) (f) GDPR), the transfer safeguards and the deletion after 30 days. If you change what is logged or for how long, update it.
 
 Please check the requirements for your situation; this is not legal advice.
 
 ## Licences
 
-- **Code:** the HTML structure, CSS, JavaScript, build and deploy scripts, tests and CloudFormation template are released under the [MIT licence](LICENSE). You are welcome to reuse them for your own site.
+- **Code:** the HTML structure, CSS, JavaScript, build, deploy and report scripts, tests and CloudFormation templates are released under the [MIT licence](LICENSE). You are welcome to reuse them for your own site.
 - **Personal content:** the CV text, career history and other personal details in `src/en/` and `src/de/` are © Chukwuebuka William Okafornta, all rights reserved. They are not covered by the MIT licence.
 - **Portrait:** `assets/img/portrait.jpg` is not covered by the MIT licence and may not be reused.
 - **Architecture diagrams:** `docs/architecture.svg` and `assets/img/architecture-*.svg` use the official [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/), © Amazon Web Services, as AWS permits for architecture diagrams. The icons are not covered by the MIT licence.
